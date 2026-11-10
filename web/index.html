@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llm-bench</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span>llm-bench</div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-view="dashboard" role="tab">Dashboard</button>
+    <button class="tab" data-view="run" role="tab">New run</button>
+    <button class="tab" data-view="runs" role="tab">Saved runs</button>
+  </nav>
+  <div class="topbar-right">
+    <span id="live-pill" class="live-pill" hidden></span>
+    <button id="theme-toggle" class="icon-btn" title="Switch light / dark" aria-label="Switch light or dark theme">☾</button>
+  </div>
+</header>
+
+<main>
+  <!-- ============ DASHBOARD ============ -->
+  <section id="view-dashboard" class="view">
+    <div id="static-note" class="note" hidden></div>
+    <div class="filters" id="filters"></div>
+    <div id="dash-empty" class="empty" hidden></div>
+    <div id="dash-body">
+      <div class="kpis" id="kpis"></div>
+
+      <div class="card">
+        <h2>Leaderboard</h2>
+        <p class="sub">One row per model · thinking · prompt, merged across the selected runs. Click a row to add it to the comparison charts (up to 6). Compare pass rates with care when the Levels column differs, or turn on “Common tasks only”.</p>
+        <div class="compare-chips" id="compare-chips"></div>
+        <div class="table-wrap"><table class="grid" id="leaderboard"></table></div>
+      </div>
+
+      <div class="row-2">
+        <div class="card">
+          <h2>Strengths by task type</h2>
+          <p class="sub">Pass rate per category for the compared configurations.</p>
+          <div class="chart-box tall"><canvas id="chart-radar" aria-label="Radar chart of pass rate by category"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>Difficulty curve</h2>
+          <p class="sub">Pass rate per level. Gaps mean the level was not run.</p>
+          <div class="chart-box tall"><canvas id="chart-levels" aria-label="Line chart of pass rate by level"></canvas></div>
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div class="card">
+          <h2>Accuracy vs. time</h2>
+          <p class="sub">Each dot is a configuration; up and left is better. Compared ones are coloured, the rest grey. Time axis is logarithmic.</p>
+          <div class="chart-box tall"><canvas id="chart-scatter" aria-label="Scatter chart of accuracy against average time"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>Generation speed</h2>
+          <p class="sub">Tokens per second (reasoning tokens included). <span id="tps-note"></span></p>
+          <div class="chart-box tall" id="speed-box"><canvas id="chart-speed" aria-label="Bar chart of tokens per second"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Category strength map</h2>
+        <p class="sub">Every configuration against every task type. Stronger blue = higher pass rate. Hover for counts.</p>
+        <div class="table-wrap" id="heat-cat"></div>
+      </div>
+
+      <div class="row-2 wide-left">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>Category × level</h2>
+              <p class="sub">Where one configuration breaks down.</p>
+            </div>
+            <select id="focus-select" aria-label="Configuration to inspect"></select>
+          </div>
+          <div class="table-wrap" id="heat-catlevel"></div>
+        </div>
+        <div class="card">
+          <h2>Failure reasons</h2>
+          <p class="sub">For the same configuration.</p>
+          <div id="fail-reasons"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>What thinking and examples change</h2>
+        <p class="sub">Pass-rate change in percentage points, measured only on tasks both settings ran. Blue = better, red = worse.</p>
+        <div class="effects" id="effects"></div>
+      </div>
+
+      <div class="card">
+        <h2>Task matrix</h2>
+        <p class="sub">Every task for every configuration, grouped by level. Click a cell to see the responses.</p>
+        <div class="table-wrap" id="task-matrix"></div>
+        <div id="task-detail" class="detail" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Responses</h2>
+            <p class="sub">Search and filter every answer.</p>
+          </div>
+          <div class="explorer-controls" id="explorer-controls"></div>
+        </div>
+        <div class="table-wrap"><table class="grid compact" id="explorer"></table></div>
+        <div class="more" id="explorer-more"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ NEW RUN ============ -->
+  <section id="view-run" class="view" hidden>
+    <div class="run-layout">
+      <form class="card run-form" id="run-form" autocomplete="off">
+        <h2>New benchmark run</h2>
+        <fieldset>
+          <legend>Provider</legend>
+          <select id="provider-select" aria-label="Provider"></select>
+          <p class="muted small" id="provider-note" style="margin:0"></p>
+          <div id="remote-options" hidden>
+            <label class="field" id="url-field"><span>Server address</span>
+              <input type="text" id="p-url" autocomplete="off" spellcheck="false" placeholder="http://localhost:1234/v1">
+            </label>
+            <label class="field" id="key-field"><span>API key <span class="muted" id="key-state"></span></span>
+              <input type="password" id="p-key" autocomplete="off" placeholder="only needed if the key variable is not set">
+            </label>
+            <label class="check" id="free-field"><input type="checkbox" id="or-free" checked> Free models only</label>
+            <div class="two-col" id="pace-fields">
+              <label class="field"><span>Seconds between requests</span><input type="number" id="p-interval" min="0.5" max="300" step="0.1" value="3.2"></label>
+              <label class="field"><span>Retries when busy</span><input type="number" id="p-retries" min="0" max="10" value="3"></label>
+            </div>
+            <p class="muted small" id="pace-note" style="margin:0">Rate-limited requests are retried with growing waits (busy free models: 15s, 30s, then 60s). Every retry is a request, which may count toward a daily limit.</p>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Models <span class="muted" id="model-count"></span></legend>
+          <input type="search" id="model-search" placeholder="Filter models…">
+          <div class="model-list" id="model-list"><div class="muted">Loading…</div></div>
+          <div class="add-model">
+            <input type="text" id="model-add" placeholder="Model ID not listed? Type it here, e.g. llama-3.1-8b-instant" spellcheck="false">
+            <button type="button" id="model-add-btn">Add</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Difficulty levels</legend>
+          <div class="chips" id="level-chips"></div>
+          <div class="presets">
+            <button type="button" data-levels="1-10">All</button>
+            <button type="button" data-levels="1-5">1–5</button>
+            <button type="button" data-levels="6-10">6–10</button>
+            <button type="button" data-levels="1">Just 1</button>
+          </div>
+        </fieldset>
+        <div class="two-col">
+          <fieldset>
+            <legend>Thinking</legend>
+            <label class="check"><input type="checkbox" name="mode" value="off" checked> Off</label>
+            <label class="check"><input type="checkbox" name="mode" value="on"> On</label>
+            <label class="check"><input type="checkbox" name="mode" value="default"> Model default</label>
+          </fieldset>
+          <fieldset>
+            <legend>Prompt</legend>
+            <label class="check"><input type="checkbox" name="variant" value="plain" checked> Plain</label>
+            <label class="check"><input type="checkbox" name="variant" value="example"> With worked example</label>
+          </fieldset>
+        </div>
+        <div class="four-col">
+          <label class="field">Runs per task<input type="number" id="f-runs" min="1" max="20" value="1"></label>
+          <label class="field">Temperature<input type="number" id="f-temp" min="0" max="2" step="0.1" value="0"></label>
+          <label class="field">Max tokens<input type="number" id="f-max" min="64" max="32768" step="64" value="2048"></label>
+          <label class="field">Timeout (s)<input type="number" id="f-timeout" min="10" max="3600" value="300"></label>
+        </div>
+        <label class="field"><span>Name <span class="muted">(optional)</span></span><input type="text" id="f-name" placeholder="e.g. small models, levels 6–10"></label>
+        <div class="estimate" id="estimate"></div>
+        <div class="actions">
+          <button type="submit" class="primary" id="start-btn">Start run</button>
+          <span class="form-error" id="form-error" role="alert"></span>
+        </div>
+      </form>
+
+      <div class="card progress-card" id="progress-card">
+        <h2>Progress</h2>
+        <div id="progress-body" class="muted">No run in progress.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SAVED RUNS ============ -->
+  <section id="view-runs" class="view" hidden>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Saved runs</h2>
+          <p class="sub">Tick runs to analyse them together. Runs with the same model and settings are merged, so separate level runs combine into one curve.</p>
+        </div>
+        <div class="actions">
+          <label class="btn-like">Import JSON<input type="file" id="import-file" accept=".json,application/json" multiple hidden></label>
+          <button id="report-btn" type="button">Download HTML report</button>
+          <button id="open-btn" type="button" class="primary">Open in dashboard</button>
+        </div>
+      </div>
+      <div class="note small" id="runs-note"></div>
+      <div class="table-wrap"><table class="grid" id="runs-table"></table></div>
+    </div>
+  </section>
+</main>
+
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<script src="chart.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

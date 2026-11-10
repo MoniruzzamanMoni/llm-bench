@@ -1,0 +1,199 @@
+# llm-bench
+
+A standalone app for benchmarking language models on 100 fixed tasks across 10 difficulty levels, with an
+interactive dashboard and exportable HTML reports. It runs local models (**Ollama**, **LM Studio**, **llama.cpp**)
+and free cloud tiers (**OpenRouter**, **Groq**, **Google AI Studio**, **Cerebras**, **Mistral**, **GitHub Models**, or
+any other OpenAI-compatible server).
+
+It is one Go binary with no dependencies: the task set, the dashboard and the chart library are compiled in.
+
+## Quick start
+
+```bash
+go build -o llm-bench ./cmd/llm-bench      # Go 1.22+, no go mod download needed
+./llm-bench                                # dashboard on http://127.0.0.1:7860
+```
+
+Open the dashboard, go to **New run**, tick models, levels, thinking and prompt options, and start. Progress streams
+live; results are saved to `results/` after every answer, so stopping a run (or the app) keeps what is done.
+
+To see the dashboard with real data straight away:
+
+```bash
+./llm-bench -results examples/results      # your earlier level 1 and level 6–10 runs, converted
+```
+
+## Providers
+
+| Provider | Kind | Key | Default address | Thinking on/off |
+|---|---|---|---|---|
+| `ollama` | local | – | `http://localhost:11434` (`OLLAMA_BASE_URL`) | yes (`think`) |
+| `lmstudio` | local | – | `http://localhost:1234/v1` | no switch: "off" works for models that don't reason; use "model default" otherwise |
+| `llamacpp` | local | – | `http://localhost:8080/v1` | `chat_template_kwargs.enable_thinking` (start `llama-server --jinja`) |
+| `openrouter` | cloud | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` | yes (`reasoning`) |
+| `groq` | cloud | `GROQ_API_KEY` | `https://api.groq.com/openai/v1` | `reasoning_effort` (supported values vary by model) |
+| `google` | cloud | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta/openai` | `reasoning_effort` (Gemini 2.5 can turn it off; Gemini 3 and 2.5 Pro cannot) |
+| `cerebras` | cloud | `CEREBRAS_API_KEY` | `https://api.cerebras.ai/v1` | `reasoning_effort` where supported |
+| `mistral` | cloud | `MISTRAL_API_KEY` | `https://api.mistral.ai/v1` | no switch |
+| `github` | cloud | `GITHUB_TOKEN` (needs `models:read`) | `https://models.github.ai/inference` | no switch |
+| `custom` | any | `OPENAI_COMPAT_API_KEY` | set in the form or `-base-url` | no switch |
+
+Pick the provider in the run form. Keys can be set as environment variables before starting the app or pasted into
+the form (used for that run only, never written to disk); the dropdown marks providers whose key is set with ✓. Every
+address can be changed with `<NAME>_BASE_URL` (e.g. `LMSTUDIO_BASE_URL`), and the local and custom ones in the form.
+If a model is not in the list (or the list cannot be fetched), type its ID under the list. `llm-bench providers` shows
+which keys are set.
+
+**Thinking control is checked, not assumed.** Each service accepts different switches, so the app reads what the model
+actually does: if "off" was requested and the model still reasoned, the rest of that mode is skipped as "cannot switch
+thinking off" instead of being reported as a no-thinking result; if a service rejects "on", it is skipped as
+unsupported. "Model default" always works.
+
+**Free tiers** (reported in 2026; they change — the provider's console shows your real limits): Groq about 30
+requests/minute with daily limits per model; Google AI Studio roughly 5–15 requests/minute (Pro models are paid since
+April 2026); Mistral's free plan may use requests for training; GitHub Models about 15 requests/minute. Each preset
+spaces requests accordingly (editable per run), retries rate limits, and stops cleanly at a daily limit so the run can
+be resumed the next day.
+
+**Cloudflare Workers AI** works through `custom` with the address
+`https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1` and an API token in `OPENAI_COMPAT_API_KEY`.
+
+**Speed numbers:** for local servers and most clouds, tokens/s is measured end to end (network and queueing included
+for clouds), so compare speeds only within one provider. Groq and Cerebras report their own generation time, which
+the app uses when it is plausible.
+
+## OpenRouter
+
+```bash
+export OPENROUTER_API_KEY=sk-or-...
+./llm-bench
+```
+
+Choose **OpenRouter** in the run form; "Free models only" lists models whose prompt and completion prices are both
+zero. You can also paste a key into the form instead of setting the variable; it is used for that run only and never
+written to disk.
+
+Free-model limits (checked November 2026 — they change): **20 requests a minute**, and **50 a day** on accounts that
+have never bought $10 of credits (1,000 a day after a one-time $10 purchase). The app:
+
+- spaces requests 3.2 s apart to stay under the per-minute limit (adjustable: "Seconds between requests", `-interval`);
+- retries 429 and 5xx responses with backoff, honouring `Retry-After` (adjustable: "Retries when busy", `-retries`);
+- stops the run cleanly when the **daily** limit is reached, keeping the results so far;
+- shows the request count and minimum duration before you start.
+
+### "status 429: Provider returned error"
+
+This is not your account limit. Free models are served by third-party hosts and shared by every free user; when a
+host is overloaded it refuses requests, and OpenRouter passes that on as a 429 with the real reason hidden in the error's
+metadata (for example *"… is temporarily rate-limited upstream. Please retry shortly, or add your own key …"*). The app:
+
+- shows that real reason and the host's name in the progress feed and the Responses table;
+- waits longer before retrying a busy model: 15 s, 30 s, then 60 s;
+- after **3 requests in a row** fail this way, stops sending to that model and records its remaining requests as
+  "not sent", so a busy model does not use up your daily quota; the other models in the run carry on;
+- **does not count errors as wrong answers**: pass rates are computed over answered requests only, and the Errors
+  column shows what is missing;
+- lets you **Resume** the run later (button on the progress card and in Saved runs, or `llm-bench resume <run-id>`),
+  which re-sends only the failed and unsent requests and fills them into the same run.
+
+What helps: resume later (these limits usually clear within minutes to hours), pick a less popular free model, use a
+longer gap between requests, or add your own key for that host under OpenRouter → Settings → Integrations. OpenRouter's
+docs do not say whether failed free requests count toward the 50-a-day limit, so the app keeps retries modest.
+
+Thinking control uses OpenRouter's `reasoning` parameter: **on** sends `{"enabled": true}`, **off** sends
+`{"effort": "none"}`. Models without reasoning are skipped for "on"; models whose reasoning is mandatory are skipped
+for "off". Tokens per second for OpenRouter are end-to-end (network and queueing included), so compare them only with
+other OpenRouter results.
+
+`OPENROUTER_BASE_URL` points the app at an OpenRouter-compatible gateway if you need one.
+
+## Command line
+
+```bash
+./llm-bench run -provider ollama -models "gemma4:e4b,llama3.2:3b" -level all -think off,on -prompts plain,example
+./llm-bench run -provider openrouter -models "some/model:free" -level 1-3
+./llm-bench run -provider groq -models "llama-3.1-8b-instant" -level all -think off,on
+./llm-bench run -provider lmstudio -models "gemma-3-4b-it" -level 1-5        # LM Studio's server running
+./llm-bench run -provider custom -base-url http://localhost:8000/v1 -models "my-model"
+./llm-bench providers                             # providers, addresses, which keys are set
+./llm-bench models -provider openrouter -free
+./llm-bench report -o report.html                 # every saved run, or list run IDs
+./llm-bench import bench-20261109-094310.json     # results from the Local AI Workbench (make bench)
+./llm-bench resume 20261110-075700-ab12          # re-send a run's failed and unsent requests
+```
+
+`run` flags: `-level` (`1`, `1,3,5`, `2-4`, `all`), `-think` (`off,on,default`), `-prompts` (`plain,example`),
+`-runs` (repetitions, each with a new seed), `-temperature`, `-max-tokens` (default 2048, reasoning included),
+`-timeout`, `-name`, and for cloud providers `-interval` (default: the provider's) and `-retries` (default 3), and
+`-base-url` for OpenAI-compatible servers. `serve` flags: `-addr`, `-results`, `-tasks`, `-ollama`, and `-web DIR` to serve the dashboard
+from disk while editing it.
+
+## The dashboard
+
+Runs are combined by **configuration** = provider + model + thinking mode + prompt. Two runs of the same model on
+different levels merge into one difficulty curve. Filters (levels, thinking, prompt, categories) apply to every chart.
+
+| Section | What it shows |
+|---|---|
+| Summary tiles | best accuracy, the fastest configuration within 10 points of the best, fastest generation |
+| Leaderboard | pass rate (answered requests only), levels covered, average and median time, tokens, tokens/s, errors, token-cap hits — sortable; click rows to compare |
+| Strengths by task type | radar of pass rate per category for up to 6 compared configurations |
+| Difficulty curve | pass rate per level |
+| Accuracy vs. time | every configuration on one log-time scatter, compared ones coloured |
+| Generation speed | tokens/s for every configuration |
+| Category strength map | every configuration × every category heatmap |
+| Category × level | where one configuration breaks down, plus its failure reasons |
+| What thinking and examples change | per model, the pass-rate change per category from turning thinking on and from adding the worked example, measured only on tasks both settings ran, with the time multiplier |
+| Task matrix | every task × every configuration; click a cell to read all the answers |
+| Responses | searchable, filterable list of every answer |
+
+**Compare fairly:** when configurations covered different levels, their overall pass rates are not comparable. Turn
+on **Common tasks only** to score everyone on the tasks they all ran.
+
+**Reports:** under **Saved runs**, tick runs and press **Download HTML report**. The file contains the full
+interactive dashboard and the data, works offline, and needs no server — suitable for sharing.
+
+Light and dark themes follow the system; the button in the top bar switches them.
+
+## Tasks
+
+`tasks/level-01.json` … `level-10.json`, 10 tasks each, one per category: counting, string operations, arithmetic,
+sorting, logic, JSON output, tool use, extraction, formatting, conversion. Level 1 is the original sanity set. Each
+task has a `check` (`equals`, `regex`, `words`, `json_keys`), a `gold` answer (the tests prove every check accepts it),
+and an `example` on a different item for the "with worked example" prompt (the tests prove no example answer passes
+its own task).
+
+If a `tasks/` folder exists next to where you run the app it is used, otherwise the built-in copy. Edit the files to
+change the benchmark, but note that results are only comparable on the same task set.
+
+The "with worked example" prompt writes the example into the same message:
+
+```
+Example request: <example prompt>
+Example reply: <example answer>
+
+Now the real request:
+<task prompt>
+```
+
+## Results format
+
+Each run is `results/<id>.json`: settings, the tasks it used, and one record per request with the answer, pass/fail
+and reason, timing (`seconds` excludes rate-limit waits and retries), token counts (including `reasoning_tokens` when
+the provider reports them) and `tokens_per_second` with its `tps_source`: `eval` is the server's own generation time;
+`wall` is end-to-end time, used for OpenRouter and when Ollama reports an impossible generation time (longer than the
+whole request — it happens).
+
+## Development
+
+```bash
+go test ./...                              # engine, providers (fake servers), store, importer, server, report
+./llm-bench serve -web web                 # edit web/ and reload the browser
+```
+
+Layout: `internal/provider` (Ollama, OpenRouter, OpenAI-compatible presets, shared retry and rate-limit client), `internal/bench` (tasks, checks, runner, store, importer),
+`internal/server` (API, run manager, live events), `internal/report` (standalone HTML), `web/` (dashboard: plain
+HTML, CSS and JavaScript with Chart.js 4.6.1, MIT licence in `web/chart.LICENSE.md`).
+
+The server listens on 127.0.0.1 by default. Do not expose it on a network you do not trust: it has no authentication,
+can start runs with your API keys, and connects to whatever server address the form is given.

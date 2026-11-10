@@ -1,0 +1,5 @@
+/llm-bench
+/llm-bench.exe
+/results/*.json
+*.tmp
+llm-bench-report*.html
