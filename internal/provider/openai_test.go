@@ -244,3 +244,33 @@ func TestOpenAIKeysLimitsAndAddresses(t *testing.T) {
 		t.Error("Google's per-day quota should count as a daily limit")
 	}
 }
+
+func TestOpenAISeedHandling(t *testing.T) {
+	seed := 7
+	ctx := context.Background()
+	ok := `{"choices":[{"message":{"content":"43"},"finish_reason":"stop"}],"usage":{"completion_tokens":2}}`
+
+	// Google's endpoint has no seed field: it is never sent.
+	g := &fakeOAI{behave: func(map[string]any) (int, string) { return 200, ok }}
+	if _, err := newOAI(t, "google", g, "k").Chat(ctx, Request{Model: "gemini-2.5-flash", Seed: &seed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := g.bodies[0]["seed"]; has {
+		t.Error("seed should not be sent to Google")
+	}
+
+	// Another server rejecting it: retried once without the seed.
+	f := &fakeOAI{behave: func(b map[string]any) (int, string) {
+		if _, has := b["seed"]; has {
+			return 400, `[{"error":{"code":400,"message":"Invalid JSON payload received. Unknown name \"seed\": Cannot find field.","status":"INVALID_ARGUMENT"}}]`
+		}
+		return 200, ok
+	}}
+	r, err := newOAI(t, "custom", f, "k").Chat(ctx, Request{Model: "m", Seed: &seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Content != "43" || len(f.bodies) != 2 {
+		t.Errorf("content %q after %d requests", r.Content, len(f.bodies))
+	}
+}

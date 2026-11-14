@@ -38,6 +38,7 @@ type Preset struct {
 	KeysURL     string  `json:"keys_url,omitempty"`
 	Note        string  `json:"note,omitempty"`
 	URLEditable bool    `json:"url_editable"`
+	NoSeed      bool    `json:"no_seed,omitempty"` // the server rejects a "seed" field
 }
 
 // Presets lists the built-in OpenAI-compatible services. Free-tier limits
@@ -51,7 +52,7 @@ var Presets = []Preset{
 		Thinking: ThinkReasoningEffort, Interval: 2.1, KeysURL: "https://console.groq.com/keys",
 		Note: "Free plan: about 30 requests a minute; daily limits per model are in the console."},
 	{Name: "google", Label: "Google AI Studio (Gemini, Gemma)", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
-		KeyEnv: "GEMINI_API_KEY", NeedsKey: true, Thinking: ThinkReasoningEffort, Interval: 6.5, KeysURL: "https://aistudio.google.com/apikey",
+		KeyEnv: "GEMINI_API_KEY", NeedsKey: true, Thinking: ThinkReasoningEffort, Interval: 6.5, KeysURL: "https://aistudio.google.com/apikey", NoSeed: true,
 		Note: "Free tier: roughly 5–15 requests a minute depending on the model; limits are shown in AI Studio."},
 	{Name: "cerebras", Label: "Cerebras", BaseURL: "https://api.cerebras.ai/v1", KeyEnv: "CEREBRAS_API_KEY", NeedsKey: true,
 		Thinking: ThinkReasoningEffort, Interval: 2.1, KeysURL: "https://cloud.cerebras.ai"},
@@ -198,7 +199,7 @@ func (o *OpenAI) Chat(ctx context.Context, req Request) (*Response, error) {
 	if req.Temperature != nil {
 		body["temperature"] = *req.Temperature
 	}
-	if req.Seed != nil {
+	if req.Seed != nil && !o.preset.NoSeed {
 		body["seed"] = *req.Seed
 	}
 	switched := false // whether a thinking parameter was sent
@@ -217,6 +218,11 @@ func (o *OpenAI) Chat(ctx context.Context, req Request) (*Response, error) {
 		}
 	}
 	resp, err := o.cc.send(ctx, body, req.Timeout)
+	if _, has := body["seed"]; err != nil && has && isBadRequest(err) && strings.Contains(strings.ToLower(err.Error()), "seed") {
+		// Some servers reject the field outright; results stay usable without it.
+		delete(body, "seed")
+		resp, err = o.cc.send(ctx, body, req.Timeout)
+	}
 	if err != nil && switched && isBadRequest(err) && !isUnknownModel(err) {
 		if *req.Think {
 			return nil, fmt.Errorf("%w: %s", ErrThinkingUnsupported, shortErr(err))
