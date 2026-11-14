@@ -349,6 +349,7 @@
     chartDefaults();
     renderKpis(rows);
     renderLeaderboard();
+    renderRecommendation();
     renderCompareChips();
     renderRadar();
     renderLevels();
@@ -368,6 +369,98 @@
       info.size_bytes ? "size " + gb(info.size_bytes) : "", info.context_length ? "context " + info.context_length.toLocaleString() + " tokens" : "",
       info.digest ? "digest " + info.digest.slice(0, 12) : ""].filter(Boolean).join("\n");
   }
+  // ---------------------------------------------------------------- recommendation
+  const rec = Object.assign({ maxGB: 8, maxSec: 10, minAcc: 85, cloud: false, minN: 20 }, store.get("rec", {}));
+  let OLLAMA_SIZES = null; // installed model -> bytes, a fallback for runs without a model record
+  async function loadOllamaSizes() {
+    if (STATIC || OLLAMA_SIZES) return;
+    OLLAMA_SIZES = {};
+    try {
+      const res = await api("/api/models?provider=ollama");
+      for (const m of res.models || []) if (m.size) { OLLAMA_SIZES[m.id] = m.size; OLLAMA_SIZES[m.id.replace(/:latest$/, "")] = m.size; }
+    } catch (e) { /* Ollama not running: sizes come from the run records only */ }
+  }
+  function sizeOf(c) {
+    if (c.info && c.info.size_bytes) return c.info.size_bytes;
+    if ((c.provider || "ollama") === "ollama" && OLLAMA_SIZES && OLLAMA_SIZES[c.model]) return OLLAMA_SIZES[c.model];
+    return null;
+  }
+  function renderRecommendation() {
+    const lim = $("#rec-limits"), body = $("#rec-body");
+    lim.innerHTML = ""; body.innerHTML = "";
+    const num = (label, key, attrs, unit) => h("label", { class: "field rec-field" }, h("span", null, label),
+      h("span", { class: "rec-input" }, h("input", Object.assign({ type: "number", value: rec[key], onchange: (e) => { rec[key] = Number(e.target.value) || 0; store.set("rec", rec); renderRecommendation(); } }, attrs)), unit));
+    lim.append(
+      num("Model size ≤", "maxGB", { min: 0.5, max: 200, step: 0.5 }, "GB"),
+      num("Avg time ≤", "maxSec", { min: 0.5, max: 600, step: 0.5 }, "s"),
+      num("Pass rate ≥", "minAcc", { min: 0, max: 100, step: 1 }, "%"),
+      h("label", { class: "check small" }, h("input", { type: "checkbox", checked: rec.cloud, onchange: (e) => { rec.cloud = e.target.checked; store.set("rec", rec); renderRecommendation(); } }), "include cloud models"));
+    if (state.filters.profile === "__all") {
+      body.append(h("p", { class: "muted" }, "Pick one profile in the filters above: a recommendation only makes sense for one task set."));
+      return;
+    }
+    const cands = CONFIGS.filter((c) => c.stats.attempted > 0).map((c) => {
+      const size = sizeOf(c), local = (c.provider || "ollama") === "ollama" || !!(c.info && c.info.size_bytes);
+      const fails = [];
+      if (!local && !rec.cloud) fails.push("cloud");
+      if (local && size == null) fails.push("size unknown");
+      if (size != null && Math.round(size / 1e8) / 10 > rec.maxGB) fails.push("too big"); // compare what is shown (one decimal)
+      if (c.stats.avgSec > rec.maxSec) fails.push("too slow");
+      if (c.stats.acc * 100 < rec.minAcc) fails.push("pass rate too low");
+      if (c.stats.attempted < rec.minN) fails.push(`only ${c.stats.attempted} answers`);
+      return { c, size, local, fails };
+    });
+    if (!cands.length) { body.append(h("p", { class: "muted" }, "No results for these filters.")); return; }
+    const ok = cands.filter((x) => !x.fails.length)
+      .sort((a, b) => (a.size ?? 1e15) - (b.size ?? 1e15) || b.c.stats.ci[0] - a.c.stats.ci[0] || a.c.stats.avgSec - b.c.stats.avgSec);
+    const line = (x) => [h("b", null, x.c.model), ` (${cfgLabel(x.c, true).split(" · ").slice(1).join(" · ")}): `,
+      h("b", null, pct(x.c.stats.acc)), ` (range ${rangeText(x.c.stats.ci)}), ${secs(x.c.stats.avgSec)} per answer`, x.size ? `, ${gb(x.size)}` : ", cloud"];
+    if (ok.length) {
+      const best = ok[0];
+      const alt = ok.slice(1).sort((a, b) => b.c.stats.ci[0] - a.c.stats.ci[0])[0];
+      body.append(h("div", { class: "rec-pick" }, h("span", { class: "rec-badge" }, "Use"), h("span", null, ...line(best))));
+      if (alt && alt.c.stats.ci[0] > best.c.stats.ci[1]) {
+        body.append(h("p", { class: "small", style: "margin:6px 0 0" }, "Clearly more accurate within your limits: ", ...line(alt), "."));
+      } else if (ok.length > 1) {
+        body.append(h("p", { class: "muted small", style: "margin:6px 0 0" }, ok.length > 2
+          ? `${ok.length - 1} other configurations also meet the limits; none is clearly more accurate.`
+          : "1 other configuration also meets the limits; it isn't clearly more accurate."));
+      }
+    } else {
+      // size is the hardware limit: prefer the most accurate configuration that fits, then say what it misses
+      const hard = ["too big", "size unknown", "cloud"];
+      const fits = cands.filter((x) => !x.fails.some((f) => hard.includes(f))).sort((a, b) => b.c.stats.acc - a.c.stats.acc);
+      const near = fits[0] || [...cands].filter((x) => !x.fails.includes("cloud")).sort((a, b) => a.fails.length - b.fails.length || b.c.stats.acc - a.c.stats.acc)[0];
+      body.append(h("div", { class: "rec-pick none" }, h("span", { class: "rec-badge" }, "None"),
+        h("span", null, "No configuration meets every limit. ", fits[0] ? `Most accurate within ${rec.maxGB} GB: ` : "Closest: ",
+          ...(near ? line(near) : ["–"]), near ? ` — ${near.fails.join(", ")}.` : "")));
+    }
+    // Pareto front: nothing else is at once smaller, faster and more accurate
+    // only what is under consideration: local models with a known size (cloud ones when ticked), enough answers
+    const sized = cands.filter((x) => (x.local ? x.size != null : rec.cloud) && x.c.stats.attempted >= rec.minN);
+    const dominated = (x) => sized.some((y) => y !== x && (y.size ?? 0) <= (x.size ?? 0) && y.c.stats.avgSec <= x.c.stats.avgSec && y.c.stats.acc >= x.c.stats.acc &&
+      ((y.size ?? 0) < (x.size ?? 0) || y.c.stats.avgSec < x.c.stats.avgSec || y.c.stats.acc > x.c.stats.acc));
+    const front = sized.filter((x) => !dominated(x)).sort((a, b) => (a.size ?? 1e15) - (b.size ?? 1e15) || b.c.stats.acc - a.c.stats.acc);
+    const t = h("table", { class: "grid compact rec-table" });
+    t.append(h("thead", null, h("tr", null, ["Pareto front", "Size", "Pass rate", "95% range", "Avg time", "Answers", "Meets limits"].map((x) => h("th", null, x)))));
+    const tb = h("tbody");
+    for (const x of front) {
+      tb.append(h("tr", { class: x === ok[0] ? "rec-chosen" : "" },
+        h("td", null, h("b", null, x.c.model), " ", h("span", { class: "muted small" }, cfgLabel(x.c, true).split(" · ").slice(1).join(" · "))),
+        h("td", { class: "num" }, x.size ? gb(x.size) : "cloud"),
+        h("td", { class: "num" }, pct(x.c.stats.acc)),
+        h("td", { class: "num muted" }, rangeText(x.c.stats.ci)),
+        h("td", { class: "num" }, secs(x.c.stats.avgSec)),
+        h("td", { class: "num" }, x.c.stats.attempted),
+        h("td", { class: x.fails.length ? "bad small" : "ok" }, x.fails.length ? x.fails.join(", ") : "✓")));
+    }
+    t.append(tb);
+    body.append(h("p", { class: "muted small", style: "margin:12px 0 4px" }, `Configurations that nothing else beats on size, speed and pass rate at once: the real trade-offs (local models${rec.cloud ? " and cloud" : ""}, at least ${rec.minN} answers).`),
+      h("div", { class: "table-wrap" }, t));
+    const unknown = cands.filter((x) => x.fails.includes("size unknown")).length;
+    if (unknown) body.append(h("p", { class: "muted small" }, `${unknown} local configuration${unknown > 1 ? "s have" : " has"} no known size (runs made before model records, and the model is no longer installed); they are left out.`));
+  }
+
   function renderFilters() {
     const box = $("#filters");
     box.innerHTML = "";
@@ -2089,6 +2182,7 @@
     } else {
       try { state.info = await api("/api/info"); } catch (e) { /* server not reachable */ }
       if (state.info) applyInfo();
+      await loadOllamaSizes();
       if (state.info && state.info.active) {
         const a = state.info.active;
         state.active = { id: a.id, name: a.name, done: (a.results || []).length, total: a.total };

@@ -352,3 +352,13 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, .4); }
 #leaderboard .bar-cell .bar-track { flex: 1 0 100px; }
 #leaderboard .bar-cell .tag { flex: none; margin-left: 0; }
 .model-build { font-size: 11.5px; color: var(--muted); margin-left: 6px; }
+
+/* recommendation */
+.rec-limits { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.rec-field { gap: 2px; }
+.rec-input { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.rec-input input { width: 76px !important; padding: 4px 8px !important; }
+.rec-pick { display: flex; gap: 10px; align-items: center; background: var(--surface-2); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.rec-badge { background: var(--good-text); color: var(--surface); border-radius: 6px; padding: 2px 8px; font-weight: 600; font-size: 12px; }
+.rec-pick.none .rec-badge { background: var(--bad-text); }
+.rec-table tr.rec-chosen td { background: var(--seq-0); }
