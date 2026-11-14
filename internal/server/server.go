@@ -21,8 +21,14 @@ import (
 
 // Config wires the server's dependencies.
 type Config struct {
-	Store         *bench.Store
-	Tasks         fs.FS
+	Store *bench.Store
+	// Tasks is the task set to read when TasksDir does not exist yet.
+	Tasks fs.FS
+	// TasksDir is where the default profile is edited ("" = read-only). If it
+	// does not exist, the first change creates it from Tasks.
+	TasksDir string
+	// ProfilesDir holds the other profiles, one folder each ("" = none).
+	ProfilesDir   string
 	Web           fs.FS
 	OllamaURL     string
 	OpenRouterKey string
@@ -33,11 +39,10 @@ type Config struct {
 
 // Server is the HTTP application.
 type Server struct {
-	cfg     Config
-	manager *Manager
-	allTask []bench.Task
-	byID    map[string]bench.Task
-	mux     *http.ServeMux
+	cfg      Config
+	manager  *Manager
+	profiles *bench.Profiles
+	mux      *http.ServeMux
 }
 
 // New loads the task levels and builds the routes.
@@ -45,15 +50,14 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	levels, _ := bench.ParseLevels("all")
-	all, err := bench.LoadLevels(cfg.Tasks, levels)
+	profiles, err := bench.OpenProfiles(cfg.TasksDir, cfg.Tasks, cfg.ProfilesDir)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, manager: NewManager(cfg.Store, cfg.Log), allTask: all, byID: map[string]bench.Task{}, mux: http.NewServeMux()}
-	for _, t := range all {
-		s.byID[t.ID] = t
+	for _, p := range profiles.Problems {
+		cfg.Log.Warn("skipping profile", "problem", p)
 	}
+	s := &Server{cfg: cfg, manager: NewManager(cfg.Store, cfg.Log), profiles: profiles, mux: http.NewServeMux()}
 	if s.cfg.NewProvider == nil {
 		s.cfg.NewProvider = s.realProvider
 	}
@@ -161,6 +165,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/events", s.events)
 	s.mux.HandleFunc("POST /api/import", s.importRun)
 	s.mux.HandleFunc("GET /api/report", s.report)
+	s.libraryRoutes()
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -174,16 +179,24 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
-	counts := map[int]int{}
-	for _, t := range s.allTask {
-		counts[t.Level]++
+	def := s.profiles.Default()
+	_, meta := def.Snapshot()
+	all := s.profiles.AllCategories()
+	cats := make([]string, len(all))
+	for i, c := range all {
+		cats[i] = c.ID
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ollama_url":         s.cfg.OllamaURL,
 		"openrouter_key_set": s.cfg.OpenRouterKey != "",
 		"providers":          s.providerList(),
-		"levels":             counts,
-		"categories":         bench.Categories,
+		"levels":             def.Counts(), // default profile; per profile below
+		"categories":         cats,
+		"category_info":      all,
+		"level_info":         meta.Levels,
+		"tasks_writable":     def.Writable(),
+		"profiles":           s.profiles.List(),
+		"profiles_enabled":   s.profiles.Root() != "",
 		"results_dir":        s.cfg.Store.Dir(),
 		"active":             s.manager.Active(),
 	})
@@ -255,11 +268,13 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tasks, err := bench.LoadLevels(s.cfg.Tasks, req.Settings.Levels)
+	tasks, err := s.profiles.Load(req.Settings.Profiles, req.Settings.Levels)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	req.Settings.Levels = bench.LevelsOf(tasks)
+	req.Settings.Profiles = profilesOf(tasks)
 	f, err := s.manager.Start(p, strings.TrimSpace(req.Name), req.Settings, tasks)
 	if errors.Is(err, ErrBusy) {
 		writeError(w, http.StatusConflict, err.Error())
@@ -314,7 +329,7 @@ func (s *Server) resumeRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	pending, err := bench.Pending(f, s.byID)
+	pending, err := bench.Pending(f, s.profiles.Find)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -420,7 +435,7 @@ func (s *Server) importRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	f, err := bench.Import(data, r.URL.Query().Get("name"), s.byID, time.Now())
+	f, err := bench.Import(data, r.URL.Query().Get("name"), s.profiles.Default().ByID(), time.Now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -450,7 +465,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "choose at least one run")
 		return
 	}
-	html, err := report.Build(s.cfg.Web, runs, time.Now())
+	html, err := report.Build(s.cfg.Web, runs, s.profiles.AllCategories(), s.profiles.Names(), time.Now())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -22,6 +22,9 @@ const (
 
 // Settings describes what a run covers. It is stored with the results.
 type Settings struct {
+	// Profiles are the task sets the run covers, by API name; empty means the
+	// default profile only.
+	Profiles       []string `json:"profiles,omitempty"`
 	Models         []string `json:"models"`
 	Levels         []int    `json:"levels"`
 	Modes          []string `json:"modes"`
@@ -91,6 +94,7 @@ type Result struct {
 	Model            string  `json:"model"`
 	Mode             string  `json:"mode"`
 	Variant          string  `json:"variant"`
+	Profile          string  `json:"profile,omitempty"` // "" = default profile
 	Level            int     `json:"level"`
 	Category         string  `json:"category"`
 	TaskID           string  `json:"task_id"`
@@ -130,8 +134,8 @@ type Job struct {
 	Run     int
 }
 
-func jobKey(model, mode, variant, taskID string, run int) string {
-	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", model, mode, variant, taskID, run)
+func jobKey(model, mode, variant, profile, taskID string, run int) string {
+	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s\x00%d", model, mode, variant, NormProfile(profile), taskID, run)
 }
 
 // Jobs lists every request of a run, in the order they are made: model by
@@ -182,7 +186,7 @@ func RunJobs(ctx context.Context, p provider.Provider, s Settings, jobs []Job, e
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		r := Result{Provider: p.Name(), Model: j.Model, Mode: j.Mode, Variant: j.Variant,
+		r := Result{Provider: p.Name(), Model: j.Model, Mode: j.Mode, Variant: j.Variant, Profile: NormProfile(j.Task.Profile),
 			Level: j.Task.Level, Category: j.Task.Category, TaskID: j.Task.ID, Run: j.Run}
 		send := func() {
 			if emit != nil {
@@ -240,23 +244,25 @@ type PendingJob struct {
 
 // Pending lists what resuming a run would send: requests that ended in an
 // error (not skips) and, for runs made by this app, requests never recorded
-// because the run was stopped. byID maps task IDs to the current task set.
-func Pending(f *RunFile, byID map[string]Task) ([]PendingJob, error) {
-	lookup := func(id string) (Task, error) {
-		t, ok := byID[id]
+// because the run was stopped. find returns the current version of a task
+// (profile "" = default); the returned task must have its Profile set.
+func Pending(f *RunFile, find func(profile, id string) (Task, bool)) ([]PendingJob, error) {
+	lookup := func(profile, id string) (Task, error) {
+		t, ok := find(NormProfile(profile), id)
 		if !ok {
-			return Task{}, fmt.Errorf("task %q is not in the current task set, so this run cannot be resumed", id)
+			return Task{}, fmt.Errorf("task %q is not in the current %q task set, so this run cannot be resumed", id, ProfileName(profile))
 		}
+		t.Profile = NormProfile(profile)
 		return t, nil
 	}
 	var out []PendingJob
 	have := map[string]int{}
 	for i, r := range f.Results {
-		have[jobKey(r.Model, r.Mode, r.Variant, r.TaskID, max(r.Run, 1))] = i
+		have[jobKey(r.Model, r.Mode, r.Variant, r.Profile, r.TaskID, max(r.Run, 1))] = i
 		if r.Error == "" || r.Skipped {
 			continue
 		}
-		t, err := lookup(r.TaskID)
+		t, err := lookup(r.Profile, r.TaskID)
 		if err != nil {
 			return nil, err
 		}
@@ -267,14 +273,14 @@ func Pending(f *RunFile, byID map[string]Task) ([]PendingJob, error) {
 	}
 	var tasks []Task
 	for _, ti := range f.Tasks {
-		t, err := lookup(ti.ID)
+		t, err := lookup(ti.Profile, ti.ID)
 		if err != nil {
 			return nil, err
 		}
 		tasks = append(tasks, t)
 	}
 	for _, j := range Jobs(f.Settings, tasks) {
-		if _, ok := have[jobKey(j.Model, j.Mode, j.Variant, j.Task.ID, j.Run)]; !ok {
+		if _, ok := have[jobKey(j.Model, j.Mode, j.Variant, j.Task.Profile, j.Task.ID, j.Run)]; !ok {
 			out = append(out, PendingJob{Job: j, Index: -1})
 		}
 	}
@@ -362,4 +368,16 @@ func tokensPerSecond(r *Result) (float64, string) {
 		return 0, ""
 	}
 	return float64(r.CompletionTokens) / d, "wall"
+}
+
+// DefaultLookup finds tasks of the default profile in byID (for runs made
+// before profiles existed, and for tests).
+func DefaultLookup(byID map[string]Task) func(profile, id string) (Task, bool) {
+	return func(profile, id string) (Task, bool) {
+		if NormProfile(profile) != "" {
+			return Task{}, false
+		}
+		t, ok := byID[id]
+		return t, ok
+	}
 }

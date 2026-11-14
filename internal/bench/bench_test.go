@@ -12,7 +12,9 @@ import (
 	"llm-bench/internal/provider"
 )
 
-var taskFS = os.DirFS("../../tasks")
+// taskFS is a frozen copy of the built-in tasks, so tests that rely on exact
+// tasks and counts keep passing when the repo's tasks/ is edited in the app.
+var taskFS = os.DirFS("testdata/tasks")
 
 func allTasks(t *testing.T) []Task {
 	t.Helper()
@@ -24,30 +26,31 @@ func allTasks(t *testing.T) []Task {
 	return tasks
 }
 
+// TestTaskFiles checks invariants that hold for any valid task set, so tasks
+// added or edited in the dashboard keep the suite green.
 func TestTaskFiles(t *testing.T) {
-	tasks := allTasks(t)
-	if len(tasks) != 100 {
-		t.Fatalf("%d tasks", len(tasks))
+	repo := os.DirFS("../../tasks") // the live, editable task set
+	levels, _ := ParseLevels("all")
+	tasks, err := LoadLevels(repo, levels)
+	if err != nil {
+		t.Fatal(err)
 	}
-	perLevelCat := map[int]map[string]bool{}
+	lib, err := OpenLibrary("", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, meta := lib.Snapshot()
+	known := map[string]bool{}
+	for _, c := range meta.Categories {
+		known[c.ID] = true
+	}
 	for _, task := range tasks {
-		if perLevelCat[task.Level] == nil {
-			perLevelCat[task.Level] = map[string]bool{}
+		if _, err := checkTask(task, known); err != nil {
+			t.Error(err)
 		}
-		perLevelCat[task.Level][task.Category] = true
-		if ok, why := task.Check.Evaluate(task.Gold); !ok {
-			t.Errorf("%s: gold %q fails: %s", task.ID, task.Gold, why)
-		}
-		if task.Example == nil {
-			t.Errorf("%s: no example", task.ID)
-		} else if ok, _ := task.Check.Evaluate(task.Example.Answer); ok {
-			t.Errorf("%s: example answer would pass the real check", task.ID)
-		}
-	}
-	for lv, cats := range perLevelCat {
-		for _, c := range Categories {
-			if !cats[c] {
-				t.Errorf("level %d lacks category %s", lv, c)
+		if task.Example != nil {
+			if ok, _ := task.Check.Evaluate(task.Example.Answer); ok {
+				t.Errorf("%s: example answer would pass the real check", task.ID)
 			}
 		}
 	}
@@ -196,7 +199,7 @@ func TestSettingsValidate(t *testing.T) {
 	}
 	for _, bad := range []Settings{
 		{Levels: []int{1}, Models: nil},
-		{Models: []string{"m"}, Levels: []int{11}},
+		{Models: []string{"m"}, Levels: []int{MaxLevel + 1}},
 		{Models: []string{"m"}, Levels: []int{1}, Modes: []string{"maybe"}},
 		{Models: []string{"m"}, Levels: []int{1}, Variants: []string{"cot"}},
 	} {
@@ -253,7 +256,7 @@ func TestBusyModelIsSetAsideAndRunResumes(t *testing.T) {
 	for _, task := range tasks {
 		byID[task.ID] = task
 	}
-	pending, err := Pending(run, byID)
+	pending, err := Pending(run, DefaultLookup(byID))
 	if err != nil || len(pending) != 10 {
 		t.Fatalf("pending = %d, %v", len(pending), err)
 	}
@@ -291,17 +294,17 @@ func TestPendingIncludesUnsentRequestsAfterStop(t *testing.T) {
 	for _, task := range tasks {
 		byID[task.ID] = task
 	}
-	pending, _ := Pending(run, byID)
+	pending, _ := Pending(run, DefaultLookup(byID))
 	if len(pending) != 10-len(run.Results) || pending[0].Index != -1 || run.Meta().Resumable != len(pending) {
 		t.Errorf("recorded=%d pending=%d meta=%+v", len(run.Results), len(pending), run.Meta())
 	}
 	run.Imported = "x"
-	if p, _ := Pending(run, byID); len(p) != 0 {
+	if p, _ := Pending(run, DefaultLookup(byID)); len(p) != 0 {
 		t.Error("imported runs must not invent unsent requests")
 	}
 	delete(byID, tasks[9].ID)
 	run.Imported = ""
-	if _, err := Pending(run, byID); err == nil {
+	if _, err := Pending(run, DefaultLookup(byID)); err == nil {
 		t.Error("a task missing from the task set should be reported")
 	}
 }

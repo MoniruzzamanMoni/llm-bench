@@ -13,7 +13,7 @@ func TestBuildInlinesEverythingSafely(t *testing.T) {
 	run := &bench.RunFile{Version: 1, ID: "20261109-120000-abcd", Name: "t", Results: []bench.Result{
 		{Model: "m", TaskID: "add", Response: `</script><script>alert(1)</script>`},
 	}}
-	html, err := Build(llmbench.Web(), []*bench.RunFile{run}, time.Now())
+	html, err := Build(llmbench.Web(), []*bench.RunFile{run}, nil, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

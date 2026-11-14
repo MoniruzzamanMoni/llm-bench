@@ -95,15 +95,21 @@ Run "llm-bench <command> -h" for the flags of a command.
 }
 
 type common struct {
-	results, tasks, ollama string
+	results, tasks, profiles, ollama string
 }
 
 func commonFlags(fs *flag.FlagSet) *common {
 	c := &common{}
 	fs.StringVar(&c.results, "results", "results", "directory where runs are saved")
-	fs.StringVar(&c.tasks, "tasks", "tasks", "directory with level-NN.json files (built-in copy used if missing)")
+	fs.StringVar(&c.tasks, "tasks", "tasks", "task library: directory with level-NN.json and meta.json (built-in copy used if missing; edits in the dashboard create it)")
+	fs.StringVar(&c.profiles, "profiles", "profiles", "folder with extra task profiles, one sub-folder each (created when you add one)")
 	fs.StringVar(&c.ollama, "ollama", envOr("OLLAMA_BASE_URL", "http://localhost:11434"), "Ollama base URL")
 	return c
+}
+
+// openProfiles loads the default profile (read-only here) and the others.
+func (c *common) openProfiles() (*bench.Profiles, error) {
+	return bench.OpenProfiles("", c.taskFS(), c.profiles)
 }
 
 func (c *common) taskFS() fs.FS {
@@ -135,7 +141,7 @@ func serve(args []string) error {
 		web, _ = server.DirFS(*webDir, web)
 	}
 	tasks, fromDisk := server.DirFS(c.tasks, llmbench.Tasks())
-	srv, err := server.New(server.Config{Store: store, Tasks: tasks, Web: web, OllamaURL: c.ollama,
+	srv, err := server.New(server.Config{Store: store, Tasks: tasks, TasksDir: c.tasks, ProfilesDir: c.profiles, Web: web, OllamaURL: c.ollama,
 		OpenRouterKey: os.Getenv("OPENROUTER_API_KEY"), Log: log})
 	if err != nil {
 		return err
@@ -253,6 +259,7 @@ func run(args []string) error {
 	prov := fset.String("provider", "ollama", "provider name (see \"llm-bench providers\")")
 	modelsFlag := fset.String("models", "", "comma-separated model IDs (required)")
 	level := fset.String("level", "1", "levels: 1, 1,3,5, 2-4 or all")
+	profileFlag := fset.String("profile", "default", "task profiles to run, comma-separated (see the dashboard's Tasks tab)")
 	think := fset.String("think", "off", "thinking modes: off, on, default (comma-separated)")
 	prompts := fset.String("prompts", "plain", "prompt variants: plain, example (comma-separated)")
 	runs := fset.Int("runs", 1, "repetitions per task (each uses a new seed)")
@@ -277,9 +284,17 @@ func run(args []string) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	tasks, err := bench.LoadLevels(c.taskFS(), levels)
+	profiles, err := c.openProfiles()
 	if err != nil {
 		return err
+	}
+	tasks, err := profiles.Load(split(*profileFlag), levels)
+	if err != nil {
+		return err
+	}
+	s.Levels = bench.LevelsOf(tasks) // "all" records only the levels that have tasks
+	if ps := split(*profileFlag); len(ps) > 1 || (len(ps) == 1 && bench.NormProfile(ps[0]) != "") {
+		s.Profiles = ps
 	}
 	store, err := bench.NewStore(c.results)
 	if err != nil {
@@ -376,16 +391,11 @@ func resumeCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	levels, _ := bench.ParseLevels("all")
-	all, err := bench.LoadLevels(c.taskFS(), levels)
+	profiles, err := c.openProfiles()
 	if err != nil {
 		return err
 	}
-	byID := map[string]bench.Task{}
-	for _, t := range all {
-		byID[t.ID] = t
-	}
-	pending, err := bench.Pending(f, byID)
+	pending, err := bench.Pending(f, profiles.Find)
 	if err != nil {
 		return err
 	}
@@ -450,7 +460,12 @@ func reportCmd(args []string) error {
 		}
 		runs = append(runs, f)
 	}
-	html, err := report.Build(llmbench.Web(), runs, time.Now())
+	var cats []bench.Category
+	var names map[string]string
+	if profiles, err := c.openProfiles(); err == nil {
+		cats, names = profiles.AllCategories(), profiles.Names()
+	}
+	html, err := report.Build(llmbench.Web(), runs, cats, names, time.Now())
 	if err != nil {
 		return err
 	}

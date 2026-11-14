@@ -26,6 +26,7 @@ const (
 // TaskInfo is the part of a task stored with results, for the dashboard.
 type TaskInfo struct {
 	ID       string `json:"id"`
+	Profile  string `json:"profile,omitempty"` // "" = default profile
 	Level    int    `json:"level"`
 	Category string `json:"category"`
 	Prompt   string `json:"prompt"`
@@ -61,6 +62,7 @@ type RunMeta struct {
 	Provider string    `json:"provider"`
 	Models   []string  `json:"models"`
 	Levels   []int     `json:"levels"`
+	Profiles []string  `json:"profiles"` // task sets used, by API name
 	Done     int       `json:"done"`
 	Total    int       `json:"total"`
 	Passed   int       `json:"passed"`
@@ -76,7 +78,7 @@ type RunMeta struct {
 // Meta summarises a run.
 func (f *RunFile) Meta() RunMeta {
 	m := RunMeta{ID: f.ID, Name: f.Name, Created: f.Created, Status: f.Status, Error: f.Error,
-		Provider: f.Provider, Models: f.Settings.Models, Levels: f.Settings.Levels,
+		Provider: f.Provider, Models: f.Settings.Models, Levels: f.Settings.Levels, Profiles: f.ProfileNames(),
 		Done: len(f.Results), Total: f.Total, Imported: f.Imported}
 	for _, r := range f.Results {
 		if r.Skipped {
@@ -98,11 +100,34 @@ func (f *RunFile) Meta() RunMeta {
 	return m
 }
 
+// ProfileNames lists the run's task sets by API name ("default" for runs
+// made before profiles existed).
+func (f *RunFile) ProfileNames() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		if n := ProfileName(p); !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	for _, p := range f.Settings.Profiles {
+		add(p)
+	}
+	for _, t := range f.Tasks {
+		add(t.Profile)
+	}
+	if len(out) == 0 {
+		add("")
+	}
+	return out
+}
+
 // TaskInfos converts tasks for storage.
 func TaskInfos(tasks []Task) []TaskInfo {
 	out := make([]TaskInfo, len(tasks))
 	for i, t := range tasks {
-		out[i] = TaskInfo{ID: t.ID, Level: t.Level, Category: t.Category, Prompt: t.Prompt}
+		out[i] = TaskInfo{ID: t.ID, Profile: NormProfile(t.Profile), Level: t.Level, Category: t.Category, Prompt: t.Prompt}
 	}
 	return out
 }
@@ -201,6 +226,36 @@ func (s *Store) List() ([]RunMeta, error) {
 		out = append(out, f.Meta())
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+// TaskUsage counts, per TaskKey(profile, id), the saved runs that include the task.
+func (s *Store) TaskUsage() (map[string]int, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok || !idPattern.MatchString(id) {
+			continue
+		}
+		f, err := s.Load(id)
+		if err != nil {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, t := range f.Tasks {
+			seen[TaskKey(t.Profile, t.ID)] = true
+		}
+		for _, r := range f.Results {
+			seen[TaskKey(r.Profile, r.TaskID)] = true
+		}
+		for tid := range seen {
+			out[tid]++
+		}
+	}
 	return out, nil
 }
 

@@ -1,0 +1,15 @@
+{
+  "categories": [
+    {"id": "count", "label": "Counting", "description": "Count words, letters or items in a short text."},
+    {"id": "reverse", "label": "String ops", "description": "Reverse, shift or rearrange characters and words."},
+    {"id": "math", "label": "Arithmetic", "description": "Compute a number from an expression or word problem."},
+    {"id": "sort", "label": "Sorting", "description": "Order or rank a list of words or numbers."},
+    {"id": "logic", "label": "Logic", "description": "Draw a conclusion from stated facts."},
+    {"id": "json", "label": "JSON output", "description": "Reply with a JSON object holding given keys and values."},
+    {"id": "tool", "label": "Tool use", "description": "Pick the right tool name for a job from a fixed list."},
+    {"id": "extract", "label": "Extraction", "description": "Pull a fact or value out of a text."},
+    {"id": "format", "label": "Formatting", "description": "Follow an exact output format, such as a word count."},
+    {"id": "convert", "label": "Conversion", "description": "Convert units, bases or notations."}
+  ],
+  "levels": []
+}

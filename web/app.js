@@ -7,12 +7,15 @@
   "use strict";
 
   const STATIC = window.BENCH_STATIC || null;
-  const CATS = ["count", "reverse", "math", "sort", "logic", "json", "tool", "extract", "format", "convert"];
-  const CAT_LABEL = {
+  // Categories and levels come from the task library (/api/info, or the report's
+  // embedded list); these are the defaults for older reports.
+  let CATS = ["count", "reverse", "math", "sort", "logic", "json", "tool", "extract", "format", "convert"];
+  let CAT_LABEL = {
     count: "Counting", reverse: "String ops", math: "Arithmetic", sort: "Sorting", logic: "Logic",
     json: "JSON output", tool: "Tool use", extract: "Extraction", format: "Formatting", convert: "Conversion",
   };
-  const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  let LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  let PROFILE_NAME = { default: "Default" }; // profile id -> display name
   const MAX_COMPARE = 6;
 
   // ---------------------------------------------------------------- helpers
@@ -62,13 +65,40 @@
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   }
 
+  // ---------------------------------------------------------------- categories & levels
+  // applyCategories takes [{id, label}] in display order; categories only seen in
+  // results are added later by noteCategories.
+  function applyCategories(list) {
+    if (!list || !list.length) return;
+    const wasAll = !state || state.filters.cats.size >= CATS.length;
+    const extra = CATS.filter((c) => !list.some((x) => x.id === c));
+    CATS = list.map((x) => x.id).concat(extra);
+    for (const x of list) CAT_LABEL[x.id] = x.label || CAT_LABEL[x.id] || x.id;
+    if (state && wasAll) state.filters.cats = new Set(CATS);
+  }
+  function noteCategories(ids) {
+    const all = state.filters.cats.size >= CATS.length;
+    for (const id of ids) {
+      if (CATS.includes(id)) continue;
+      CATS.push(id);
+      if (!CAT_LABEL[id]) CAT_LABEL[id] = id;
+      if (all) state.filters.cats.add(id);
+    }
+  }
+  function addLevels(levels) {
+    const set = new Set(LEVELS);
+    for (const l of levels) if (l > 0) set.add(Number(l));
+    LEVELS = [...set].sort((a, b) => a - b);
+  }
+
   // ---------------------------------------------------------------- state
-  const state = {
+  var state = { // var: applyCategories may run before this line is reached
     view: "dashboard",
     runsMeta: [],               // list from the server
     loaded: new Map(),          // runId -> full run file
     selectedRuns: new Set(store.get("selectedRuns", [])),
-    filters: { levels: new Set(), cats: new Set(CATS), modes: new Set(), variants: new Set(), common: false },
+    // profile: one task set at a time ("" = pick the newest run's), or "__all"
+    filters: { profile: "", levels: new Set(), cats: new Set(CATS), modes: new Set(), variants: new Set(), common: false },
     compare: [],                // config keys in comparison, in the order added
     slots: new Map(),           // config key -> colour slot 1..8 (follows the entity)
     sort: { key: "acc", asc: false },
@@ -81,11 +111,16 @@
   };
 
   // ---------------------------------------------------------------- data model
-  const cfgKey = (r) => [r.provider || "ollama", r.model, r.mode || "default", r.variant || "plain"].join("|");
+  // With "All profiles" selected, the same model on two task sets is two rows.
+  const allProfiles = () => state.filters.profile === "__all";
+  const cfgKey = (r) => [r.provider || "ollama", r.model, r.mode || "default", r.variant || "plain"].join("|") +
+    (allProfiles() ? "|" + (r.profile || "default") : "");
+  const profileLabel = (id) => PROFILE_NAME[id || "default"] || id || "default";
   function cfgLabel(c, short) {
     const think = c.mode === "on" ? "thinking" : c.mode === "off" ? "no thinking" : "default thinking";
     const prompt = c.variant === "example" ? "example" : "plain";
-    return short ? `${c.model} · ${c.mode} · ${prompt}` : `${c.model} · ${think} · ${prompt} prompt`;
+    const prof = allProfiles() ? " · " + profileLabel(c.profile) : "";
+    return short ? `${c.model} · ${c.mode} · ${prompt}${prof}` : `${c.model} · ${think} · ${prompt} prompt${prof}`;
   }
 
   function buildModel() {
@@ -96,17 +131,30 @@
       const run = state.loaded.get(id);
       if (!run) continue;
       runs.push(run);
-      for (const t of run.tasks || []) tasks.set(t.id, t);
+      // task ids are only unique within a profile: other profiles' ids become "profile/id"
+      const qual = (profile, id) => (profile && profile !== "default" ? profile + "/" + id : id);
+      for (const t of run.tasks || []) { const id = qual(t.profile, t.id); tasks.set(id, Object.assign({}, t, { id })); }
       for (const r of run.results || []) {
-        const t = tasks.get(r.task_id) || {};
+        const taskId = qual(r.profile, r.task_id);
+        const t = tasks.get(taskId) || {};
         results.push(Object.assign({}, r, {
+          task_id: taskId, profile: r.profile && r.profile !== "default" ? r.profile : "default", run_created: run.created,
           run_id: run.id, run_name: run.name,
           level: r.level || t.level || 0, category: r.category || t.category || "other",
           provider: r.provider || run.provider || "ollama", variant: r.variant || "plain", mode: r.mode || "default",
         }));
       }
     }
-    return { tasks, results, runs };
+    noteCategories(new Set(results.map((r) => r.category)));
+    addLevels(new Set(results.map((r) => r.level)));
+    const profiles = [...new Set(results.map((r) => r.profile))];
+    const f = state.filters;
+    if (f.profile !== "__all" && !profiles.includes(f.profile)) {
+      // default: the task set of the newest run
+      const newest = [...results].sort((a, b) => String(b.run_created || "").localeCompare(String(a.run_created || "")))[0];
+      f.profile = newest ? newest.profile : "default";
+    }
+    return { tasks, results, runs, profiles };
   }
 
   function stats(rows) {
@@ -143,7 +191,7 @@
 
   function filtered(model) {
     const f = state.filters;
-    let rows = model.results.filter((r) =>
+    let rows = model.results.filter((r) => (f.profile === "__all" || r.profile === f.profile) &&
       (f.levels.size === 0 || f.levels.has(r.level)) && f.cats.has(r.category) &&
       (f.modes.size === 0 || f.modes.has(r.mode)) && (f.variants.size === 0 || f.variants.has(r.variant)));
     if (f.common) {
@@ -166,7 +214,7 @@
     const map = new Map();
     for (const r of rows) {
       const k = cfgKey(r);
-      if (!map.has(k)) map.set(k, { key: k, provider: r.provider, model: r.model, mode: r.mode, variant: r.variant, rows: [] });
+      if (!map.has(k)) map.set(k, { key: k, provider: r.provider, model: r.model, mode: r.mode, variant: r.variant, profile: r.profile, rows: [] });
       map.get(k).rows.push(r);
     }
     const out = [];
@@ -290,7 +338,8 @@
   function renderFilters() {
     const box = $("#filters");
     box.innerHTML = "";
-    const all = MODEL.results;
+    const f0 = state.filters;
+    const all = MODEL.results.filter((r) => f0.profile === "__all" || r.profile === f0.profile);
     const present = { levels: new Set(all.map((r) => r.level)), modes: new Set(all.map((r) => r.mode)), variants: new Set(all.map((r) => r.variant)) };
     const f = state.filters;
     const chip = (label, on, onclick, disabled, title) =>
@@ -323,7 +372,19 @@
     const cm = h("div", { class: "filter-group" },
       chip("Common tasks only", f.common, () => { f.common = !f.common; rerender(); }, false,
         "Score every configuration on the same tasks: only tasks that all of them ran"));
-    box.append(lv, md, vr, ct, cm);
+    let pf = null;
+    if (MODEL.profiles.length > 1) {
+      const setProfile = (p) => {
+        f.profile = p; state.compare = []; state.slots.clear();
+        state.explorer.config = ""; state.matrixSel = null; // their picks may not exist in another profile
+        rerender();
+      };
+      pf = h("div", { class: "filter-group" }, h("span", { class: "filter-label" }, "Profile"),
+        MODEL.profiles.map((p) => chip(profileLabel(p), f.profile === p, () => setProfile(p), false, "Show only this task set")),
+        chip("All, side by side", f.profile === "__all", () => setProfile("__all"), false,
+          "Every profile, with a separate row per model and profile. Pass rates of different task sets are not comparable."));
+    }
+    box.append(...[pf, lv, md, vr, ct, cm].filter(Boolean));
   }
   function rerender() { renderDashboard(); }
 
@@ -394,7 +455,8 @@
         h("td", null, sw, h("b", null, c.model),
           h("span", { class: "tag" }, c.mode === "on" ? "thinking" : c.mode === "off" ? "no thinking" : "default"),
           h("span", { class: "tag" }, c.variant),
-          c.provider !== "ollama" ? h("span", { class: "tag" }, c.provider) : null),
+          c.provider !== "ollama" ? h("span", { class: "tag" }, c.provider) : null,
+          allProfiles() ? h("span", { class: "tag tag-profile" }, profileLabel(c.profile)) : null),
         h("td", null, h("div", { class: "bar-cell" }, h("div", { class: "bar-track" }, h("div", { class: "bar-fill", style: `width:${(s.acc || 0) * 100}%` })), h("b", null, pct(s.acc)))),
         h("td", { class: "num" }, `${s.passed}/${s.attempted}`),
         h("td", null, levelSpan(s.levels)),
@@ -866,6 +928,8 @@
     if (STATIC) {
       state.runsMeta = STATIC.runs.map((r) => ({ id: r.id, name: r.name, created: r.created, status: r.status, provider: r.provider,
         models: (r.settings && r.settings.models) || [], levels: (r.settings && r.settings.levels) || [], done: (r.results || []).length,
+        profiles: (r.settings && r.settings.profiles && r.settings.profiles.length) ? r.settings.profiles
+          : [...new Set((r.tasks || []).map((t) => t.profile || "default"))],
         total: r.total, passed: (r.results || []).filter((x) => x.pass && !x.error && !x.skipped).length,
         scored: (r.results || []).filter((x) => !x.skipped && !x.error).length, imported: r.imported }));
       for (const r of STATIC.runs) state.loaded.set(r.id, r);
@@ -892,9 +956,9 @@
       : state.info ? `Runs are saved as JSON in ${state.info.results_dir}. Import accepts this app's files and bench-*.json from the Local AI Workbench.` : "";
     const head = h("tr", null, h("th", null, h("input", { type: "checkbox", "aria-label": "Select all", checked: state.runsMeta.length && state.runsMeta.every((r) => state.selectedRuns.has(r.id)),
       onchange: (e) => { state.runsMeta.forEach((r) => (e.target.checked ? state.selectedRuns.add(r.id) : state.selectedRuns.delete(r.id))); selectionChanged(); renderRuns(); } })),
-      ["Name", "Created", "Provider", "Models", "Levels", "Progress", "Pass rate", "Errors", "Status", ""].map((x) => h("th", null, x)));
+      ["Name", "Created", "Provider", "Profile", "Models", "Levels", "Progress", "Pass rate", "Errors", "Status", ""].map((x) => h("th", null, x)));
     const tb = h("tbody");
-    if (!state.runsMeta.length) tb.append(h("tr", null, h("td", { colspan: 11, class: "muted" }, "No saved runs yet.")));
+    if (!state.runsMeta.length) tb.append(h("tr", null, h("td", { colspan: 12, class: "muted" }, "No saved runs yet.")));
     for (const r of state.runsMeta) {
       const created = r.created ? new Date(r.created) : null;
       tb.append(h("tr", null,
@@ -903,6 +967,7 @@
         h("td", null, h("b", null, r.name || r.id), r.imported ? h("span", { class: "tag" }, "imported") : null),
         h("td", null, created ? created.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""),
         h("td", null, r.provider),
+        h("td", { class: "wrap", style: "max-width:200px" }, (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ")),
         h("td", { class: "wrap", style: "max-width:340px" }, (r.models || []).join(", ")),
         h("td", null, levelSpan(r.levels || [])),
         h("td", { class: "num" }, `${r.done}/${r.total || r.done}`),
@@ -929,7 +994,8 @@
   }
 
   // ---------------------------------------------------------------- new run view
-  const runForm = { provider: "ollama", models: [], selected: new Set(), levels: new Set([1]), loading: false };
+  const runForm = { provider: "ollama", models: [], selected: new Set(), levels: new Set([1]), loading: false,
+    profiles: new Set(store.get("runProfiles", ["default"])) };
   async function loadModels() {
     const list = $("#model-list");
     list.innerHTML = '<div class="muted" style="padding:8px">Loading models…</div>';
@@ -969,14 +1035,58 @@
     }
     updateEstimate();
   }
+  // levels that have tasks in the chosen profiles, with their summed task counts
+  function runLevels() {
+    const counts = {};
+    for (const p of infoProfiles()) {
+      if (!runForm.profiles.has(p.id)) continue;
+      for (const [l, n] of Object.entries(p.levels || {})) counts[l] = (counts[l] || 0) + n;
+    }
+    const ls = Object.keys(counts).map(Number).filter((l) => counts[l] > 0).sort((a, b) => a - b);
+    return { levels: ls.length || state.info ? ls : LEVELS, counts };
+  }
+  function syncRunProfiles() {
+    const ids = new Set(infoProfiles().map((p) => p.id));
+    for (const p of [...runForm.profiles]) if (!ids.has(p)) runForm.profiles.delete(p);
+    if (!runForm.profiles.size) runForm.profiles.add("default");
+  }
+  function renderRunProfiles() {
+    const box = $("#run-profiles");
+    if (!box) return;
+    box.innerHTML = "";
+    for (const p of infoProfiles()) {
+      box.append(h("label", { class: "model-item", title: p.description || null },
+        h("input", { type: "checkbox", checked: runForm.profiles.has(p.id), onchange: (e) => {
+          e.target.checked ? runForm.profiles.add(p.id) : runForm.profiles.delete(p.id);
+          if (!runForm.profiles.size) { runForm.profiles.add(p.id); e.target.checked = true; }
+          store.set("runProfiles", [...runForm.profiles]);
+          syncRunLevels(); renderLevelChips(); updateEstimate(); renderRunProfiles();
+        } }),
+        h("span", { class: "mid" }, h("b", null, p.name || p.id), p.description ? h("span", { class: "muted small" }, " — " + p.description) : null),
+        h("span", { class: "muted small" }, `${p.tasks} task${p.tasks === 1 ? "" : "s"}`)));
+    }
+    const n = runForm.profiles.size;
+    $("#profile-count").textContent = n > 1 ? `${n} selected` : "";
+  }
+  function syncRunLevels() {
+    const { levels } = runLevels();
+    for (const l of [...runForm.levels]) if (!levels.includes(l)) runForm.levels.delete(l);
+    if (!runForm.levels.size && levels.length) runForm.levels.add(levels[0]);
+  }
   function renderLevelChips() {
     const box = $("#level-chips");
     box.innerHTML = "";
-    for (const l of LEVELS) box.append(h("button", { type: "button", class: "chip", "aria-pressed": runForm.levels.has(l) ? "true" : "false",
-      onclick: () => { runForm.levels.has(l) ? runForm.levels.delete(l) : runForm.levels.add(l); renderLevelChips(); updateEstimate(); } }, "L" + l));
+    const { levels, counts } = runLevels();
+    if (!levels.length) box.append(h("span", { class: "muted small" }, "The task library is empty. Add tasks under Tasks."));
+    const names = new Map(((state.info && state.info.level_info) || []).map((x) => [x.level, x.name]));
+    for (const l of levels) box.append(h("button", { type: "button", class: "chip", "aria-pressed": runForm.levels.has(l) ? "true" : "false",
+      title: [names.get(l), counts[l] != null ? `${counts[l]} tasks` : ""].filter(Boolean).join(" · ") || null,
+      onclick: () => { runForm.levels.has(l) ? runForm.levels.delete(l) : runForm.levels.add(l); renderLevelChips(); updateEstimate(); } },
+      "L" + l + (counts[l] != null && counts[l] !== 10 ? ` (${counts[l]})` : "")));
   }
   function formSettings() {
     return {
+      profiles: [...runForm.profiles],
       models: [...runForm.selected],
       levels: [...runForm.levels].sort((a, b) => a - b),
       modes: $$('input[name="mode"]:checked').map((i) => i.value),
@@ -990,13 +1100,14 @@
   }
   function updateEstimate() {
     const s = formSettings();
-    const tasksPerLevel = 10;
-    const n = s.models.length * s.modes.length * s.variants.length * s.levels.length * tasksPerLevel * s.runs;
+    const { counts } = runLevels();
+    const taskCount = s.levels.reduce((sum, l) => sum + (counts[l] != null ? counts[l] : 10), 0);
+    const n = s.models.length * s.modes.length * s.variants.length * taskCount * s.runs;
     $("#model-count").textContent = runForm.selected.size ? `${runForm.selected.size} selected` : "";
     const box = $("#estimate");
     box.innerHTML = "";
     if (!n) { box.textContent = "Choose at least one model, level, thinking mode and prompt."; return; }
-    box.append(h("div", null, h("b", null, n.toLocaleString()), ` requests (${s.models.length} model${s.models.length > 1 ? "s" : ""} × ${s.modes.length} thinking × ${s.variants.length} prompt × ${s.levels.length * tasksPerLevel} tasks × ${s.runs} run${s.runs > 1 ? "s" : ""}).`));
+    box.append(h("div", null, h("b", null, n.toLocaleString()), ` requests (${s.models.length} model${s.models.length > 1 ? "s" : ""} × ${s.modes.length} thinking × ${s.variants.length} prompt × ${taskCount} tasks × ${s.runs} run${s.runs > 1 ? "s" : ""}).`));
     const pinfo = presetOf(runForm.provider);
     if (runForm.provider !== "ollama" && !pinfo.local) {
       const gap = Number($("#p-interval").value) || pinfo.interval_seconds || 3.2;
@@ -1164,15 +1275,668 @@
     };
   }
 
+  // ---------------------------------------------------------------- task library view
+  const lib = { profile: store.get("libProfile", "default"), data: null, q: "", level: "", cat: "", type: "", flash: null };
+  // every task-library call goes through libURL, so it always edits the selected profile
+  const libURL = (path) => path + (path.includes("?") ? "&" : "?") + "profile=" + encodeURIComponent(lib.profile);
+  const CHECK_TYPES = { equals: "Exact answer", regex: "Pattern (regex)", words: "Word count", json_keys: "JSON keys" };
+  const splitList = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
+
+  async function loadLibrary() {
+    try { lib.data = await api(libURL("/api/library")); }
+    catch (e) {
+      if (lib.profile === "default") throw e;
+      lib.profile = "default"; store.set("libProfile", "default"); // the remembered profile was deleted
+      lib.data = await api(libURL("/api/library"));
+    }
+    applyCategories(lib.data.categories);
+  }
+  function selectLibProfile(id) {
+    lib.profile = id; store.set("libProfile", id);
+    lib.q = lib.level = lib.cat = lib.type = "";
+    return libraryChanged();
+  }
+  // after any change: reload the library and everything that depends on it
+  async function libraryChanged(flash) {
+    if (flash) lib.flash = flash;
+    await loadLibrary();
+    try {
+      state.info = await api("/api/info");
+      applyInfo();
+      renderRunProfiles(); renderLevelChips(); updateEstimate();
+    } catch (e) { /* keep the old info */ }
+    MODEL = null;
+    renderLibrary();
+  }
+  function libLevels() {
+    const set = new Set(lib.data.tasks.map((t) => t.level));
+    for (const x of lib.data.levels) set.add(x.level);
+    return [...set].sort((a, b) => a - b);
+  }
+  function levelInfo(n) { return lib.data.levels.find((x) => x.level === n) || { level: n }; }
+  function checkSummary(c) {
+    switch (c.type) {
+      case "equals": return "= " + c.expected;
+      case "regex": return "/" + c.pattern + "/";
+      case "words": return `${c.words} words` + (c.any_word && c.any_word.length ? ` incl. ${c.any_word.slice(0, 3).join("/")}${c.any_word.length > 3 ? "…" : ""}` : "");
+      case "json_keys": return "JSON {" + (c.keys || []).join(", ") + "}";
+      default: return c.type;
+    }
+  }
+  function libFiltered() {
+    const q = lib.q.trim().toLowerCase();
+    return lib.data.tasks.filter((t) => (!lib.level || t.level === Number(lib.level)) && (!lib.cat || t.category === lib.cat) &&
+      (!lib.type || t.check.type === lib.type) &&
+      (!q || [t.id, t.prompt, t.gold, t.category, CAT_LABEL[t.category]].join(" ").toLowerCase().includes(q)));
+  }
+  async function libCall(fn) {
+    try { return await fn(); } catch (e) { alert(e.message); return null; }
+  }
+
+  function renderLibrary() {
+    if (!lib.data) return;
+    const d = lib.data, ro = !d.writable;
+    const nLevels = new Set(d.tasks.map((t) => t.level)).size;
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    $("#lib-summary").textContent = `${plural(d.tasks.length, "task", "tasks")} in ${plural(nLevels, "level", "levels")} and ${plural(d.categories.length, "category", "categories")}` +
+      (d.dir ? ` · stored in ${d.dir}/` : " · built-in set");
+    renderProfileBar();
+    const note = $("#lib-note");
+    const msgs = [];
+    if (ro) msgs.push("Read-only: the app was started without a task folder. Start it with -tasks <folder> to edit tasks.");
+    else if (!d.tasks.length && !d.categories.length) msgs.push("This profile is empty. Add a category below, then tasks — or use “Prompt for AI…” to have an assistant draft both from the profile's description.");
+    else if (!d.on_disk) msgs.push(`Showing the built-in tasks. Your first change saves the whole set to ${d.dir}/ and the app uses that folder from then on.`);
+    if (lib.flash) msgs.push(lib.flash);
+    note.hidden = !msgs.length;
+    note.innerHTML = "";
+    msgs.forEach((m, i) => { if (i) note.append(h("br")); note.append(m); });
+    lib.flash = null;
+    for (const id of ["#lib-new", "#lib-import"]) $(id).disabled = ro;
+    renderCoverage();
+    renderLibFilters();
+    renderLibTable();
+    renderLibLevels();
+    renderLibCats();
+  }
+
+  function renderCoverage() {
+    const box = $("#lib-coverage");
+    box.innerHTML = "";
+    const d = lib.data, levels = libLevels();
+    const count = new Map();
+    for (const t of d.tasks) { const k = t.category + "|" + t.level; count.set(k, (count.get(k) || 0) + 1); }
+    const max = Math.max(1, ...count.values());
+    const pick = (cat, level) => { lib.cat = cat ?? lib.cat; lib.level = level ?? lib.level; renderLibFilters(); renderLibTable(); $("#lib-table").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+    const t = h("table", { class: "heat cover" });
+    t.append(h("thead", null, h("tr", null, h("th"),
+      levels.map((l) => h("th", { class: "click", title: levelInfo(l).name || "Show level " + l, onclick: () => pick("", String(l)) }, "L" + l)),
+      h("th", null, "Total"))));
+    const tb = h("tbody");
+    for (const c of d.categories) {
+      const tr = h("tr", null, h("th", { class: "click", title: c.description || "Show " + c.id, onclick: () => pick(c.id, "") }, CAT_LABEL[c.id] || c.id));
+      let total = 0;
+      for (const l of levels) {
+        const n = count.get(c.id + "|" + l) || 0;
+        total += n;
+        const td = h("td", { class: n ? "click" : "empty-cell click", style: n ? seqStyle(0.15 + 0.6 * (n / max)) : "",
+          onclick: () => pick(c.id, String(l)) }, n || "");
+        attachTip(td, `<b>${esc(CAT_LABEL[c.id] || c.id)} · L${l}</b><br>${n} task${n === 1 ? "" : "s"}${n ? "" : " — none yet"}`);
+        tr.append(td);
+      }
+      tr.append(h("td", { class: "total" }, total));
+      tb.append(tr);
+    }
+    const tot = h("tr", null, h("th", null, "Total"));
+    for (const l of levels) tot.append(h("td", { class: "total" }, d.tasks.filter((x) => x.level === l).length));
+    tot.append(h("td", { class: "total" }, h("b", null, d.tasks.length)));
+    tb.append(tot);
+    t.append(tb);
+    box.append(t);
+  }
+
+  function renderLibFilters() {
+    const opt = (v, label, cur) => h("option", { value: v, selected: String(cur) === String(v) }, label);
+    const lv = $("#lib-level"); lv.innerHTML = "";
+    lv.append(opt("", "All levels", lib.level), libLevels().map((l) => opt(l, "Level " + l + (levelInfo(l).name ? " · " + levelInfo(l).name : ""), lib.level)));
+    const ct = $("#lib-cat"); ct.innerHTML = "";
+    ct.append(opt("", "All categories", lib.cat), lib.data.categories.map((c) => opt(c.id, CAT_LABEL[c.id] || c.id, lib.cat)));
+    const ty = $("#lib-type"); ty.innerHTML = "";
+    ty.append(opt("", "All checks", lib.type), Object.entries(CHECK_TYPES).map(([k, v]) => opt(k, v, lib.type)));
+    $("#lib-q").value = lib.q;
+  }
+
+  function renderLibTable() {
+    const list = libFiltered();
+    const all = lib.data.tasks.length;
+    $("#lib-count").textContent = list.length === all ? `(${all})` : `(${list.length} of ${all})`;
+    const t = $("#lib-table");
+    t.innerHTML = "";
+    t.append(h("thead", null, h("tr", null, ["ID", "Level", "Category", "Prompt", "Check", "Example", "Used in runs"].map((x) => h("th", null, x)))));
+    const tb = h("tbody");
+    if (!list.length) tb.append(h("tr", null, h("td", { colspan: 7, class: "muted" }, all ? "No task matches the filters." : "No tasks yet. Add one, or import a JSON file.")));
+    const sorted = [...list].sort((a, b) => a.level - b.level || CATS.indexOf(a.category) - CATS.indexOf(b.category) || a.id.localeCompare(b.id));
+    for (const task of sorted) {
+      const used = (lib.data.usage || {})[task.id] || 0;
+      tb.append(h("tr", { class: "selectable", onclick: () => openTaskEditor(task), title: "Edit " + task.id },
+        h("td", { class: "mono" }, task.id),
+        h("td", null, "L" + task.level),
+        h("td", null, CAT_LABEL[task.category] || task.category),
+        h("td", { class: "lib-prompt" }, task.prompt.length > 160 ? task.prompt.slice(0, 157) + "…" : task.prompt),
+        h("td", { class: "mono lib-check", title: checkSummary(task.check) }, checkSummary(task.check)),
+        h("td", null, task.example ? h("span", { class: "ok" }, "✓") : h("span", { class: "muted", title: "Runs with the worked-example prompt will fail on this task" }, "none")),
+        h("td", { class: "num" }, used || "–")));
+    }
+    t.append(tb);
+  }
+
+  function renderLibLevels() {
+    const box = $("#lib-levels");
+    box.innerHTML = "";
+    const d = lib.data, ro = !d.writable;
+    const t = h("table", { class: "grid compact" });
+    t.append(h("thead", null, h("tr", null, ["Level", "Name", "Description", "Tasks", ""].map((x) => h("th", null, x)))));
+    const tb = h("tbody");
+    const save = (n, patch) => libCall(async () => {
+      const cur = levelInfo(n);
+      await api(libURL("/api/library/levels/" + n), { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: cur.name || "", description: cur.description || "", ...patch }) });
+      await libraryChanged();
+    });
+    for (const l of libLevels()) {
+      const x = levelInfo(l), n = d.tasks.filter((t) => t.level === l).length;
+      tb.append(h("tr", null,
+        h("td", null, h("b", null, "L" + l)),
+        h("td", { class: "lib-name" }, h("input", { type: "text", value: x.name || "", placeholder: "e.g. Warm-up", disabled: ro, "aria-label": `Level ${l} name`,
+          onchange: (e) => save(l, { name: e.target.value }) })),
+        h("td", { class: "lib-desc" }, h("input", { type: "text", value: x.description || "", placeholder: "What makes this level hard", disabled: ro,
+          "aria-label": `Level ${l} description`, onchange: (e) => save(l, { description: e.target.value }) })),
+        h("td", { class: "num" }, n),
+        h("td", null, h("button", { type: "button", class: "danger", disabled: ro || n > 0, title: n ? "Move or delete its tasks first" : "Remove this level",
+          onclick: () => libCall(async () => { await api(libURL("/api/library/levels/" + l), { method: "DELETE" }); await libraryChanged(); }) }, "Remove"))));
+    }
+    const used = new Set(libLevels());
+    const free = Array.from({ length: d.max_level }, (_, i) => i + 1).filter((l) => !used.has(l));
+    if (!ro && free.length) {
+      const num = h("select", { "aria-label": "New level number" }, free.map((l) => h("option", { value: l }, "L" + l)));
+      const name = h("input", { type: "text", placeholder: "Name (optional)" });
+      tb.append(h("tr", null, h("td", null, num), h("td", { class: "lib-name" }, name), h("td", { colspan: 2, class: "muted small" }, "Add a level, then give tasks this level."),
+        h("td", null, h("button", { type: "button", onclick: () => save(Number(num.value), { name: name.value }) }, "Add"))));
+    }
+    t.append(tb);
+    box.append(t);
+  }
+
+  function renderLibCats() {
+    const box = $("#lib-cats");
+    box.innerHTML = "";
+    const d = lib.data, ro = !d.writable;
+    const t = h("table", { class: "grid compact" });
+    t.append(h("thead", null, h("tr", null, ["", "ID", "Label", "Description", "Tasks", ""].map((x) => h("th", null, x)))));
+    const tb = h("tbody");
+    const put = (c, patch) => libCall(async () => {
+      await api(libURL("/api/library/categories/" + encodeURIComponent(c.id)), { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: c.label || "", description: c.description || "", ...patch }) });
+      await libraryChanged();
+    });
+    const move = (i, dir) => libCall(async () => {
+      const ids = d.categories.map((c) => c.id);
+      [ids[i], ids[i + dir]] = [ids[i + dir], ids[i]];
+      await api(libURL("/api/library/categories"), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order: ids }) });
+      await libraryChanged();
+    });
+    d.categories.forEach((c, i) => {
+      const n = d.tasks.filter((t) => t.category === c.id).length;
+      tb.append(h("tr", null,
+        h("td", { class: "order" },
+          h("button", { type: "button", class: "mini", disabled: ro || i === 0, title: "Move up", "aria-label": "Move up", onclick: () => move(i, -1) }, "↑"),
+          h("button", { type: "button", class: "mini", disabled: ro || i === d.categories.length - 1, title: "Move down", "aria-label": "Move down", onclick: () => move(i, 1) }, "↓")),
+        h("td", { class: "mono" }, c.id),
+        h("td", { class: "lib-name" }, h("input", { type: "text", value: c.label || "", placeholder: c.id, disabled: ro, "aria-label": `${c.id} label`, onchange: (e) => put(c, { label: e.target.value }) })),
+        h("td", { class: "lib-desc" }, h("input", { type: "text", value: c.description || "", disabled: ro, "aria-label": `${c.id} description`,
+          placeholder: "One sentence, also given to the AI prompt", onchange: (e) => put(c, { description: e.target.value }) })),
+        h("td", { class: "num" }, n),
+        h("td", null, h("button", { type: "button", class: "danger", disabled: ro || n > 0, title: n ? "Move or delete its tasks first" : "Delete this category",
+          onclick: () => libCall(async () => { await api(libURL("/api/library/categories/" + encodeURIComponent(c.id)), { method: "DELETE" }); await libraryChanged(); }) }, "Delete"))));
+    });
+    if (!ro) {
+      const id = h("input", { type: "text", placeholder: "new_id", spellcheck: "false", "aria-label": "New category id" });
+      const label = h("input", { type: "text", placeholder: "Label", "aria-label": "New category label" });
+      const desc = h("input", { type: "text", placeholder: "Description", "aria-label": "New category description" });
+      tb.append(h("tr", null, h("td"), h("td", { class: "lib-id" }, id), h("td", { class: "lib-name" }, label), h("td", { class: "lib-desc" }, desc), h("td"),
+        h("td", null, h("button", { type: "button", onclick: () => {
+          if (!id.value.trim()) { id.focus(); return; }
+          put({ id: id.value.trim().toLowerCase() }, { label: label.value, description: desc.value });
+        } }, "Add"))));
+    }
+    t.append(tb);
+    box.append(t);
+  }
+
+  // ---- profiles
+  function infoProfiles() {
+    const list = state.info && state.info.profiles;
+    return list && list.length ? list : [{ id: "default", name: "Default", levels: (state.info && state.info.levels) || {}, tasks: 0, default: true }];
+  }
+  function applyInfo() {
+    PROFILE_NAME = {};
+    for (const p of infoProfiles()) PROFILE_NAME[p.id] = p.name || p.id;
+    applyCategories(state.info.category_info);
+    addLevels(infoProfiles().flatMap((p) => Object.keys(p.levels || {}).map(Number)));
+    syncRunProfiles(); syncRunLevels();
+  }
+  function renderProfileBar() {
+    const bar = $("#lib-profile-bar");
+    bar.innerHTML = "";
+    const profs = infoProfiles();
+    const enabled = state.info && state.info.profiles_enabled;
+    const sel = h("select", { "aria-label": "Profile", onchange: (e) => selectLibProfile(e.target.value) },
+      profs.map((p) => h("option", { value: p.id, selected: p.id === lib.profile }, `${p.name || p.id} (${p.tasks} task${p.tasks === 1 ? "" : "s"})`)));
+    const cur = profs.find((p) => p.id === lib.profile) || profs[0];
+    bar.append(...[h("span", { class: "filter-label" }, "Profile"), sel,
+      h("button", { type: "button", disabled: !enabled, title: enabled ? "Create a new task set" : "Start the app with -profiles <folder>", onclick: () => openNewProfile() }, "New profile…"),
+      h("button", { type: "button", onclick: () => openEditProfile(cur) }, "Rename…"),
+      cur && !cur.default ? h("button", { type: "button", class: "danger", onclick: () => deleteProfile(cur) }, "Delete") : null].filter(Boolean));
+    const desc = $("#lib-profile-desc");
+    desc.hidden = !(cur && cur.description);
+    desc.textContent = cur && cur.description ? cur.description : "";
+  }
+  async function deleteProfile(p) {
+    if (!confirm(`Delete the profile “${p.name}” and its ${p.tasks} tasks? Its folder is moved to the profiles/.trash folder (move it back to restore). Saved runs keep their results.`)) return;
+    const res = await libCall(() => api("/api/profiles/" + encodeURIComponent(p.id), { method: "DELETE" }));
+    if (res) { lib.flash = `Deleted “${p.name}” (moved to ${res.moved_to}).`; await selectLibProfile("default"); }
+  }
+  function openEditProfile(p) {
+    const name = h("input", { type: "text", value: p.name || "" });
+    const desc = h("textarea", { rows: 4 }); desc.value = p.description || "";
+    const err = h("div", { class: "form-error", role: "alert" });
+    openDialog("Profile “" + (p.name || p.id) + "”", [
+      fieldBox("Name", name),
+      fieldBox("Description", desc, "What should the models be good at in this task set? The AI prompt uses this as its brief."),
+      err,
+    ], [
+      h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Cancel"),
+      h("button", { type: "button", class: "primary", onclick: async () => {
+        try {
+          await api("/api/profiles/" + encodeURIComponent(p.id), { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: name.value, description: desc.value }) });
+          $("#lib-dialog").close(); await libraryChanged("Profile saved.");
+        } catch (e) { err.textContent = e.message; }
+      } }, "Save"),
+    ]);
+  }
+  function openNewProfile() {
+    const profs = infoProfiles();
+    const name = h("input", { type: "text", placeholder: "e.g. Invoice extraction" });
+    const id = h("input", { type: "text", placeholder: "invoice-extraction", spellcheck: "false" });
+    let idTouched = false;
+    name.oninput = () => { if (!idTouched) id.value = name.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40); };
+    id.oninput = () => { idTouched = true; };
+    const desc = h("textarea", { rows: 3, placeholder: "What should the models be good at? e.g. “Pull the invoice number, total and due date out of messy invoice emails.”" });
+    const radio = (value, label, checked) => h("label", { class: "check" }, h("input", { type: "radio", name: "np-start", value, checked }), label);
+    const from = h("select", { "aria-label": "Profile to copy" }, profs.map((p) => h("option", { value: p.id }, p.name || p.id)));
+    const bundle = h("textarea", { rows: 6, class: "mono", spellcheck: "false", placeholder: "Paste an exported task file or an AI reply with a ```json block" });
+    const file = h("input", { type: "file", accept: ".json,.txt,.md,application/json", onchange: async (e) => { const f = e.target.files[0]; if (f) bundle.value = await f.text(); } });
+    const start = h("div", { class: "radio-list" },
+      radio("empty", "Empty: I'll define my own categories", true),
+      radio("standard", "Empty, with the 10 standard categories (counting, logic, JSON…)"),
+      h("div", { class: "actions" }, radio("copy", "A copy of"), from),
+      radio("import", "Import tasks from a file or AI reply"));
+    const importBox = h("div", { class: "fold-body", hidden: true }, h("div", { class: "actions" }, h("span", { class: "muted small" }, "From a file:"), file), bundle);
+    start.onchange = () => { importBox.hidden = $('input[name="np-start"]:checked', start).value !== "import"; };
+    from.onchange = () => { $('input[value="copy"]', start).checked = true; importBox.hidden = true; };
+    const err = h("div", { class: "form-error", role: "alert" });
+    openDialog("New profile", [
+      h("p", { class: "sub", style: "margin:0" }, "A profile is a separate task set with its own levels and categories, stored in its own folder. Existing profiles are not touched."),
+      h("div", { class: "two-col" }, fieldBox("Name", name), fieldBox("Id", id, "Folder name: lowercase letters, digits, - or _")),
+      fieldBox("Description", desc, "Used as the brief when you ask an AI to write tasks for this profile."),
+      groupBox("Start with", start),
+      importBox,
+      err,
+    ], [
+      h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Cancel"),
+      h("button", { type: "button", class: "primary", onclick: async () => {
+        err.textContent = "";
+        const mode = $('input[name="np-start"]:checked', start).value;
+        const body = { id: id.value.trim(), name: name.value.trim(), description: desc.value.trim(),
+          standard_categories: mode === "standard", from: mode === "copy" ? from.value : "", bundle: mode === "import" ? bundle.value : null };
+        if (!body.id) { err.textContent = "Give the profile an id."; id.focus(); return; }
+        if (mode === "import" && !bundle.value.trim()) { err.textContent = "Paste or choose a task file."; bundle.focus(); return; }
+        const res = await fetch("/api/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        let j = {};
+        try { j = await res.json(); } catch (e) { /* not JSON */ }
+        if (!res.ok) {
+          err.textContent = j.error || "Could not create the profile.";
+          if (j.report && j.report.errors) err.append(h("ul", { class: "issue-list" }, j.report.errors.slice(0, 50).map((x) => h("li", null, (x.index >= 0 ? `#${x.index + 1} ` : "") + x.message))));
+          return;
+        }
+        $("#lib-dialog").close();
+        const added = j.report ? ` Imported ${j.report.added.length} tasks.` : "";
+        lib.flash = `Created profile “${j.profile.name}”.${added}`;
+        await selectLibProfile(j.profile.id);
+      } }, "Create profile"),
+    ]);
+    setTimeout(() => name.focus(), 30);
+  }
+
+  // ---- dialog helpers
+  function openDialog(title, body, foot, wide) {
+    const dlg = $("#lib-dialog");
+    dlg.innerHTML = "";
+    dlg.classList.toggle("wide", !!wide);
+    dlg.append(
+      h("div", { class: "modal-head" }, h("h2", { id: "lib-dialog-title" }, title),
+        h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, "✕")),
+      h("div", { class: "modal-body" }, body),
+      h("div", { class: "modal-foot" }, foot));
+    if (!dlg.open) dlg.showModal();
+    return dlg;
+  }
+  const fieldBox = (label, input, hint, cls) => h("label", { class: "field" + (cls ? " " + cls : "") }, h("span", null, label), input, hint ? h("span", { class: "muted small" }, hint) : null);
+  // groupBox: like fieldBox, for radios or chips (a <label> must wrap only one control)
+  const groupBox = (label, content, hint) => h("div", { class: "field", role: "group", "aria-label": label }, h("span", null, label), content, hint ? h("span", { class: "muted small" }, hint) : null);
+  async function tryCheck(check, answer) {
+    try { return await api(libURL("/api/library/check"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ check, answer }) }); }
+    catch (e) { return { pass: false, reason: e.message }; }
+  }
+  function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+  // ---- task editor
+  function openTaskEditor(task, asCopy) {
+    const d = lib.data, ro = !d.writable;
+    const isNew = !task || asCopy;
+    const src = task ? JSON.parse(JSON.stringify(task)) : {
+      id: "", level: Number(lib.level) || libLevels()[0] || 1, category: lib.cat || (d.categories[0] && d.categories[0].id) || "",
+      prompt: "", check: { type: "equals", expected: "" }, gold: "", example: null };
+    if (asCopy) src.id = src.id + "-copy";
+    const used = task && !asCopy ? (d.usage || {})[task.id] || 0 : 0;
+
+    const inp = (v, attrs) => h("input", Object.assign({ type: "text", value: v ?? "", disabled: ro, spellcheck: "false" }, attrs || {}));
+    const area = (v, rows, attrs) => { const a = h("textarea", Object.assign({ rows, disabled: ro }, attrs || {})); a.value = v ?? ""; return a; };
+    const f = {
+      id: inp(src.id, { placeholder: "e.g. l05-math-2", required: true }),
+      level: h("select", { disabled: ro }, Array.from({ length: d.max_level }, (_, i) => i + 1).map((l) =>
+        h("option", { value: l, selected: l === src.level }, "Level " + l + (levelInfo(l).name ? " · " + levelInfo(l).name : "")))),
+      category: h("select", { disabled: ro }, d.categories.map((c) => h("option", { value: c.id, selected: c.id === src.category }, (CAT_LABEL[c.id] || c.id) + " (" + c.id + ")"))),
+      prompt: area(src.prompt, 4, { spellcheck: "true", placeholder: "The exact text sent to the model. End with a reply instruction, e.g. “Reply with only the number.”" }),
+      type: h("select", { disabled: ro }, Object.entries(CHECK_TYPES).map(([k, v]) => h("option", { value: k, selected: k === src.check.type }, v))),
+      expected: inp(src.check.expected),
+      pattern: inp(src.check.pattern, { class: "mono" }),
+      words: h("input", { type: "number", min: 1, value: src.check.words || 5, disabled: ro }),
+      anyWord: inp((src.check.any_word || []).join(", "), { placeholder: "optional: rain, rainy, storm" }),
+      keys: inp((src.check.keys || []).join(", "), { placeholder: "x, y" }),
+      values: area(Object.entries(src.check.values || {}).map(([k, v]) => `${k} = ${v}`).join("\n"), 3, { class: "mono", placeholder: "optional, one per line: x = 3" }),
+      gold: area(src.gold, 2, { placeholder: "A known-correct answer; it must pass the check" }),
+      exPrompt: area(src.example && src.example.prompt, 2, { placeholder: "A different item of the same kind" }),
+      exAnswer: inp(src.example && src.example.answer, { placeholder: "Its correct answer" }),
+      tryAnswer: inp("", { placeholder: "Type a reply to see how it is scored", disabled: false }),
+    };
+    const status = { gold: h("span", { class: "status" }), example: h("span", { class: "status" }), tryit: h("span", { class: "status" }) };
+    const checkFields = {
+      equals: fieldBox("Expected answer", f.expected, "Compared ignoring case, surrounding spaces, quotes and a trailing period."),
+      regex: fieldBox("Pattern (Go regular expression)", f.pattern, "Anchor with ^ and $. Example: ^\\s*apple\\s*,\\s*banana\\s*$"),
+      words: h("div", { class: "two-col" }, fieldBox("Exact word count", f.words), fieldBox("Must include one of", f.anyWord, "Comma-separated, case-insensitive")),
+      json_keys: h("div", { class: "two-col" }, fieldBox("Required keys", f.keys, "Comma-separated"), fieldBox("Required values", f.values)),
+    };
+    const showCheckFields = () => { for (const [k, el] of Object.entries(checkFields)) el.hidden = k !== f.type.value; };
+    showCheckFields();
+
+    function readCheck() {
+      const type = f.type.value, c = { type };
+      if (type === "equals") c.expected = f.expected.value.trim();
+      if (type === "regex") c.pattern = f.pattern.value.trim();
+      if (type === "words") { c.words = Number(f.words.value) || 0; const any = splitList(f.anyWord.value); if (any.length) c.any_word = any; }
+      if (type === "json_keys") {
+        c.keys = splitList(f.keys.value);
+        const vals = {};
+        for (const line of f.values.value.split("\n")) {
+          const m = line.match(/^\s*([^=:]+?)\s*[=:]\s*(.*?)\s*$/);
+          if (m && m[1]) vals[m[1]] = m[2];
+        }
+        if (Object.keys(vals).length) c.values = vals;
+      }
+      return c;
+    }
+    function readTask() {
+      const t = { id: f.id.value.trim(), level: Number(f.level.value), category: f.category.value, prompt: f.prompt.value.trim(),
+        check: readCheck(), gold: f.gold.value.trim() };
+      if (f.exPrompt.value.trim() || f.exAnswer.value.trim()) t.example = { prompt: f.exPrompt.value.trim(), answer: f.exAnswer.value.trim() };
+      return t;
+    }
+    const setStatus = (el, ok, text) => { el.className = "status " + (ok == null ? "muted" : ok ? "ok" : "bad"); el.textContent = text; };
+    const recheck = debounce(async () => {
+      const c = readCheck();
+      const gold = f.gold.value.trim();
+      if (!gold) setStatus(status.gold, null, "");
+      else { const r = await tryCheck(c, gold); setStatus(status.gold, r.pass, r.pass ? "✓ passes the check" : "✗ fails the check: " + r.reason); }
+      const ex = f.exAnswer.value.trim();
+      if (!ex) setStatus(status.example, null, f.exPrompt.value.trim() ? "" : "No example: runs with the “worked example” prompt will fail on this task.");
+      else { const r = await tryCheck(c, ex); setStatus(status.example, r.pass ? false : true, r.pass ? "⚠ this answer also passes the real check, so the example gives the answer away" : "✓ different from the real answer"); }
+      const tr = f.tryAnswer.value;
+      if (!tr.trim()) setStatus(status.tryit, null, "");
+      else { const r = await tryCheck(c, tr); setStatus(status.tryit, r.pass, r.pass ? "✓ would pass" : "✗ would fail: " + r.reason); }
+    }, 250);
+    const err = h("div", { class: "form-error", role: "alert" });
+
+    const body = [
+      used ? h("div", { class: "note small warn-note" }, `Used by ${used} saved run${used > 1 ? "s" : ""}. Changing the prompt or check of an existing id mixes old and new results in the dashboard; to change the task itself, use “Save as new” instead.`) : null,
+      h("div", { class: "three-col" }, fieldBox("ID", f.id, "Letters, digits, . _ -"), fieldBox("Level", f.level), fieldBox("Category", f.category)),
+      fieldBox("Prompt", f.prompt),
+      h("div", { class: "check-box" },
+        fieldBox("Check type", f.type),
+        Object.values(checkFields),
+        fieldBox("Gold answer", f.gold), status.gold),
+      h("details", { class: "fold", open: !!src.example || isNew }, h("summary", null, "Worked example (for the “with worked example” prompt)"),
+        h("div", { class: "fold-body" }, fieldBox("Example prompt", f.exPrompt), fieldBox("Example answer", f.exAnswer), status.example)),
+      h("div", { class: "try-box" }, fieldBox("Try an answer", f.tryAnswer), status.tryit),
+      err,
+    ];
+    const close = () => $("#lib-dialog").close();
+    async function save(asNew) {
+      err.textContent = "";
+      const t = readTask();
+      if (asNew && task && t.id === task.id) { err.textContent = "Give the new task a different id."; f.id.focus(); return; }
+      try {
+        const editing = task && !asCopy && !asNew;
+        const res = await api(libURL(editing ? "/api/library/tasks/" + encodeURIComponent(task.id) : "/api/library/tasks"), {
+          method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t) });
+        close();
+        await libraryChanged(`Saved ${t.id}.` + (res.warnings && res.warnings.length ? " Note: " + res.warnings.join(" ") : ""));
+      } catch (e) { err.textContent = e.message; }
+    }
+    const foot = ro ? [h("button", { type: "button", onclick: close }, "Close")] : [
+      task && !asCopy ? h("button", { type: "button", class: "danger", style: "margin-right:auto", onclick: async () => {
+        if (!confirm(`Delete task ${task.id}?` + (used ? ` It appears in ${used} saved run(s); their results stay, but the task can no longer be resumed or re-run.` : ""))) return;
+        try { await api(libURL("/api/library/tasks/" + encodeURIComponent(task.id)), { method: "DELETE" }); close(); await libraryChanged(`Deleted ${task.id}.`); }
+        catch (e) { err.textContent = e.message; }
+      } }, "Delete") : null,
+      task && !asCopy ? h("button", { type: "button", title: "Open a copy with a new id", onclick: () => openTaskEditor(readTask(), true) }, "Duplicate") : null,
+      h("button", { type: "button", onclick: close }, "Cancel"),
+      task && !asCopy && used ? h("button", { type: "button", onclick: () => save(true), title: "Keep the old task and save this as a new one (change the id first)" }, "Save as new") : null,
+      h("button", { type: "button", class: "primary", onclick: () => save(false) }, isNew ? "Add task" : "Save"),
+    ];
+    const dlg = openDialog(isNew ? (asCopy ? "Copy of " + task.id : "New task") : "Edit " + task.id, body, foot);
+    dlg.oninput = recheck;
+    f.type.onchange = () => { showCheckFields(); recheck(); };
+    recheck();
+    setTimeout(() => (isNew ? f.id : f.prompt).focus(), 30);
+  }
+
+  // ---- import
+  function openImport(prefill) {
+    const d = lib.data;
+    const text = h("textarea", { rows: 12, class: "mono", spellcheck: "false",
+      placeholder: 'Paste JSON here: a bundle {"tasks": [...]} as exported, a [...] array of tasks, or a chat reply with a ```json block.' });
+    text.value = prefill || "";
+    const file = h("input", { type: "file", accept: ".json,.txt,.md,application/json", onchange: async (e) => {
+      const fl = e.target.files[0]; if (fl) { text.value = await fl.text(); reset(); }
+    } });
+    const mode = h("div", { class: "radio-list" },
+      h("label", { class: "check" }, h("input", { type: "radio", name: "imp-mode", value: "merge", checked: true }), "Merge: add new ids, update existing ones"),
+      h("label", { class: "check" }, h("input", { type: "radio", name: "imp-mode", value: "replace" }), "Replace: the library becomes exactly this file"));
+    const level = h("select", null, h("option", { value: "" }, "— must be set on each task —"),
+      Array.from({ length: d.max_level }, (_, i) => h("option", { value: i + 1 }, "Level " + (i + 1))));
+    const out = h("div", { class: "import-report" });
+    const go = h("button", { type: "button", class: "primary", disabled: true }, "Import");
+    let previewed = null;
+    const params = () => {
+      const m = $('input[name="imp-mode"]:checked', mode).value;
+      return `mode=${m}` + (level.value ? `&level=${level.value}` : "");
+    };
+    function reset() { previewed = null; go.disabled = true; out.innerHTML = ""; }
+    async function send(dry) {
+      out.innerHTML = "";
+      const res = await fetch(libURL("/api/library/import?" + params() + (dry ? "&dry_run=1" : "")), { method: "POST", body: text.value });
+      let j = {};
+      try { j = await res.json(); } catch (e) { /* not JSON */ }
+      return { ok: res.ok, j };
+    }
+    async function preview() {
+      if (!text.value.trim()) { text.focus(); return; }
+      const { ok, j } = await send(true);
+      const r = j.report;
+      if (!r) { out.append(h("div", { class: "bad" }, j.error || "Import failed.")); return; }
+      showReport(r, ok, true);
+      if (ok) { previewed = text.value + "|" + params(); go.disabled = !d.writable || (r.added.length + r.updated.length + r.removed.length + r.new_categories.length === 0); }
+    }
+    function showReport(r, ok, dry) {
+      out.innerHTML = "";
+      const stat = (n, label, cls) => h("div", { class: "kpi mini-kpi" + (cls ? " " + cls : "") }, h("div", { class: "k-value" }, n), h("div", { class: "k-label" }, label));
+      if (ok) out.append(h("div", { class: "kpis" },
+        stat(r.received, "tasks in the file"),
+        stat(r.added.length, dry ? "would be added" : "added", r.added.length ? "ok" : ""),
+        stat(r.updated.length, dry ? "would be updated" : "updated", r.updated.length ? "warn" : ""),
+        stat(r.unchanged, "unchanged"),
+        r.mode === "replace" ? stat(r.removed.length, dry ? "would be deleted" : "deleted", r.removed.length ? "bad" : "") : null));
+      const list = (title, items, cls) => items && items.length ? h("details", { class: "fold", open: items.length <= 12 },
+        h("summary", { class: cls || "" }, `${title} (${items.length})`), h("ul", { class: "issue-list" }, items.slice(0, 300).map((x) => h("li", null, x)))) : null;
+      if (!ok) out.append(h("p", { class: "bad" }, "Nothing was imported. Fix these problems (or ask the AI to) and preview again:"));
+      out.append(...[
+        list("Problems", (r.errors || []).map((e) => (e.index >= 0 ? `#${e.index + 1} ` : "") + e.message), "bad"),
+        list("New categories", r.new_categories),
+        list("New levels", (r.new_levels || []).map((l) => "Level " + l)),
+        list("Will overwrite these existing tasks", dry ? r.updated : []),
+        list("Will delete", dry && r.mode === "replace" ? r.removed : [], "bad"),
+        list("Warnings", r.warnings)].filter(Boolean));
+    }
+    go.onclick = async () => {
+      if (previewed !== text.value + "|" + params()) { await preview(); return; }
+      const m = $('input[name="imp-mode"]:checked', mode).value;
+      if (m === "replace" && !confirm("Replace the whole task library with this file? Tasks not in the file are deleted.")) return;
+      const { ok, j } = await send(false);
+      if (!ok || !j.report) { if (j.report) showReport(j.report, false, false); else out.append(h("div", { class: "bad" }, j.error || "Import failed.")); return; }
+      $("#lib-dialog").close();
+      const r = j.report;
+      await libraryChanged(`Imported: ${r.added.length} added, ${r.updated.length} updated, ${r.unchanged} unchanged` + (r.removed.length ? `, ${r.removed.length} deleted` : "") + ".");
+    };
+    text.oninput = reset; level.onchange = reset; mode.onchange = reset;
+    openDialog("Import tasks", [
+      h("p", { class: "sub", style: "margin:0" }, "Nothing changes until you press Import. Preview checks every task first: gold answers must pass their checks, categories must exist (or be defined in the file), and ids must be unique."),
+      h("div", { class: "actions" }, h("span", { class: "muted small" }, "From a file:"), file),
+      text,
+      h("div", { class: "two-col" }, groupBox("Mode", mode), fieldBox("Level for tasks without one", level)),
+      out,
+    ], [
+      h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Cancel"),
+      h("button", { type: "button", onclick: preview }, "Preview"),
+      go,
+    ], true);
+    if (prefill) preview();
+  }
+
+  // ---- AI prompt
+  function openAIPrompt() {
+    const d = lib.data;
+    const levels = new Set([Number(lib.level) || libLevels()[0] || 1]);
+    const cats = new Set(lib.cat ? [lib.cat] : d.categories.map((c) => c.id));
+    const count = h("input", { type: "number", min: 1, max: 200, value: 10 });
+    const prefix = h("input", { type: "text", value: "ai", spellcheck: "false" });
+    const newCat = h("input", { type: "text", placeholder: "optional, e.g. “translating short phrases”" });
+    const notes = h("textarea", { rows: 2, placeholder: "optional, e.g. “use realistic office data”, “numbers up to 1,000”" });
+    const lvBox = h("div", { class: "chips" }), catBox = h("div", { class: "chips" });
+    const chips = () => {
+      lvBox.innerHTML = ""; catBox.innerHTML = "";
+      for (let l = 1; l <= d.max_level; l++) lvBox.append(h("button", { type: "button", class: "chip", "aria-pressed": levels.has(l) ? "true" : "false",
+        onclick: () => { levels.has(l) ? levels.delete(l) : levels.add(l); chips(); } }, "L" + l));
+      for (const c of d.categories) catBox.append(h("button", { type: "button", class: "chip", "aria-pressed": cats.has(c.id) ? "true" : "false",
+        onclick: () => { cats.has(c.id) ? cats.delete(c.id) : cats.add(c.id); chips(); } }, CAT_LABEL[c.id] || c.id));
+    };
+    chips();
+    const outText = h("textarea", { rows: 14, class: "mono", readonly: true, spellcheck: "false" });
+    const outBox = h("div", { hidden: true, class: "ai-out" },
+      h("div", { class: "actions" }, h("b", null, "Prompt"), h("span", { class: "muted small", id: "copy-state" })),
+      outText,
+      h("ol", { class: "steps small" },
+        h("li", null, "Copy the prompt and paste it into Claude (or any assistant)."),
+        h("li", null, "Copy its whole reply. Code fences and surrounding text are fine."),
+        h("li", null, "Press “Paste reply & import”, then check the preview before importing.")));
+    const copy = async () => {
+      try { await navigator.clipboard.writeText(outText.value); $("#copy-state").textContent = "Copied ✓"; }
+      catch (e) { outText.select(); document.execCommand("copy"); $("#copy-state").textContent = "Copied ✓"; }
+    };
+    async function generate() {
+      if (!levels.size || (d.categories.length && !cats.size)) { alert("Pick at least one level and one category."); return; }
+      const j = await libCall(() => api(libURL("/api/library/ai-prompt"), { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count: Number(count.value) || 10, levels: [...levels].sort((a, b) => a - b), categories: d.categories.map((c) => c.id).filter((c) => cats.has(c)),
+          new_category: newCat.value, notes: notes.value, id_prefix: prefix.value }) }));
+      if (!j) return;
+      outText.value = j.prompt; outBox.hidden = false; copyBtn.disabled = false;
+      $("#copy-state").textContent = "";
+    }
+    const copyBtn = h("button", { type: "button", disabled: true, onclick: copy }, "Copy prompt");
+    openDialog("Prompt for an AI assistant", [
+      h("p", { class: "sub", style: "margin:0" }, "Builds instructions that teach an assistant this app's task format, check types and rules, with two of your tasks as examples. Its reply can be imported as is."),
+      h("div", { class: "two-col" }, fieldBox("How many tasks", count), fieldBox("Id prefix", prefix, "New ids start with this, so they never clash")),
+      groupBox("Levels", lvBox),
+      d.categories.length ? groupBox("Categories", catBox)
+        : h("p", { class: "note small", style: "margin:0" }, "This profile has no categories yet, so the assistant will propose them from the profile's description."),
+      fieldBox("Also invent a new category for", newCat),
+      fieldBox("Extra instructions", notes),
+      outBox,
+    ], [
+      h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Close"),
+      h("button", { type: "button", class: "primary", onclick: generate }, "Generate prompt"),
+      copyBtn,
+      h("button", { type: "button", disabled: !d.writable, onclick: async () => {
+        let txt = "";
+        try { txt = await navigator.clipboard.readText(); } catch (e) { /* permission denied: paste by hand */ }
+        openImport(txt && /[[{]/.test(txt) ? txt : "");
+      } }, "Paste reply & import"),
+    ], true);
+  }
+
+  function wireLibrary() {
+    $("#lib-new").onclick = () => openTaskEditor(null);
+    $("#lib-import").onclick = () => openImport("");
+    $("#lib-ai").onclick = openAIPrompt;
+    $("#lib-export").onclick = () => {
+      const filtered = lib.level || lib.cat;
+      let url = libURL("/api/library/export");
+      if (filtered && confirm(`Export only the tasks matching the level/category filter? Cancel exports all ${lib.data.tasks.length} tasks.`)) {
+        url += "&" + [lib.level ? "levels=" + lib.level : "", lib.cat ? "categories=" + encodeURIComponent(lib.cat) : ""].filter(Boolean).join("&");
+      }
+      location.href = url;
+    };
+    $("#lib-q").oninput = (e) => { lib.q = e.target.value; renderLibTable(); };
+    $("#lib-level").onchange = (e) => { lib.level = e.target.value; renderLibTable(); };
+    $("#lib-cat").onchange = (e) => { lib.cat = e.target.value; renderLibTable(); };
+    $("#lib-type").onchange = (e) => { lib.type = e.target.value; renderLibTable(); };
+    $("#lib-clear").onclick = () => { lib.q = lib.level = lib.cat = lib.type = ""; renderLibFilters(); renderLibTable(); };
+  }
+
   // ---------------------------------------------------------------- routing & boot
   function go(view) {
     if (STATIC && view !== "dashboard" && view !== "runs") view = "dashboard";
+    if (view === "tasks") {
+      if (lib.data) renderLibrary();
+      loadLibrary().then(renderLibrary).catch((e) => { $("#lib-summary").textContent = "Could not load the task library: " + e.message; });
+    }
     state.view = view;
     for (const t of $$(".tab")) t.setAttribute("aria-selected", t.dataset.view === view ? "true" : "false");
     for (const v of $$(".view")) v.hidden = v.id !== "view-" + view;
     if (view === "dashboard") renderDashboard();
     if (view === "runs") renderRuns();
     if (view === "run") {
+      renderRunProfiles(); renderLevelChips(); updateEstimate();
       renderProgress();
       if (!runForm.started) {
         runForm.started = true;
@@ -1213,13 +1977,16 @@
     $("#live-pill").onclick = () => go("run");
 
     if (STATIC) {
-      $$('.tab[data-view="run"]').forEach((t) => (t.hidden = true));
+      $$('.tab[data-view="run"], .tab[data-view="tasks"]').forEach((t) => (t.hidden = true));
+      applyCategories(STATIC.categories);
+      if (STATIC.profiles) Object.assign(PROFILE_NAME, STATIC.profiles);
       const gen = STATIC.generated ? new Date(STATIC.generated).toLocaleString() : "";
       const note = $("#static-note");
       note.hidden = false;
       note.textContent = `Standalone report generated ${gen} by llm-bench · ${STATIC.runs.length} run${STATIC.runs.length === 1 ? "" : "s"}. All charts are interactive; nothing is sent anywhere.`;
     } else {
       try { state.info = await api("/api/info"); } catch (e) { /* server not reachable */ }
+      if (state.info) applyInfo();
       if (state.info && state.info.active) {
         const a = state.info.active;
         state.active = { id: a.id, name: a.name, done: (a.results || []).length, total: a.total };
@@ -1248,12 +2015,13 @@
       $("#model-add").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addModel(); } };
       $("#model-search").oninput = renderModelList;
       for (const b of $$(".presets button")) b.onclick = () => {
-        const [a, z] = b.dataset.levels.split("-").map(Number);
-        runForm.levels = new Set(LEVELS.filter((l) => l >= a && l <= (z || a)));
+        const [a, z] = b.dataset.levels === "all" ? [1, 99] : b.dataset.levels.split("-").map(Number);
+        runForm.levels = new Set(runLevels().levels.filter((l) => l >= a && l <= (z || a)));
         renderLevelChips(); updateEstimate();
       };
       $("#run-form").addEventListener("input", updateEstimate);
       $("#run-form").addEventListener("submit", startRun);
+      renderRunProfiles();
       renderLevelChips();
       $("#import-file").onchange = async (e) => {
         const files = [...e.target.files];
@@ -1272,6 +2040,7 @@
         if (!ids.length) { alert("Tick at least one run."); return; }
         location.href = "/api/report?ids=" + ids.join(",");
       };
+      wireLibrary();
       connectEvents();
     }
     $("#open-btn").onclick = async () => { selectionChanged(); await ensureLoaded(); MODEL = null; go("dashboard"); };
@@ -1279,7 +2048,7 @@
     await loadRunsMeta();
     await ensureLoaded();
     const start = (location.hash || "").slice(1);
-    go(["dashboard", "run", "runs"].includes(start) ? start : (state.runsMeta.length ? "dashboard" : (STATIC ? "dashboard" : "run")));
+    go(["dashboard", "run", "runs", "tasks"].includes(start) ? start : (state.runsMeta.length ? "dashboard" : (STATIC ? "dashboard" : "run")));
   }
 
   // test hook for automated checks

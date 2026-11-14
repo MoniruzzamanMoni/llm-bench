@@ -14,6 +14,7 @@
     <button class="tab" data-view="dashboard" role="tab">Dashboard</button>
     <button class="tab" data-view="run" role="tab">New run</button>
     <button class="tab" data-view="runs" role="tab">Saved runs</button>
+    <button class="tab" data-view="tasks" role="tab">Tasks</button>
   </nav>
   <div class="topbar-right">
     <span id="live-pill" class="live-pill" hidden></span>
@@ -148,10 +149,15 @@
           </div>
         </fieldset>
         <fieldset>
+          <legend>Task profiles <span class="muted" id="profile-count"></span></legend>
+          <div class="model-list profile-list" id="run-profiles"></div>
+          <p class="muted small" style="margin:0">Each profile is its own set of tasks, levels and categories. Tick several to test them in one run; create your own under <b>Tasks</b>.</p>
+        </fieldset>
+        <fieldset>
           <legend>Difficulty levels</legend>
           <div class="chips" id="level-chips"></div>
           <div class="presets">
-            <button type="button" data-levels="1-10">All</button>
+            <button type="button" data-levels="all">All</button>
             <button type="button" data-levels="1-5">1–5</button>
             <button type="button" data-levels="6-10">6–10</button>
             <button type="button" data-levels="1">Just 1</button>
@@ -209,7 +215,67 @@
       <div class="table-wrap"><table class="grid" id="runs-table"></table></div>
     </div>
   </section>
+  <!-- ============ TASK LIBRARY ============ -->
+  <section id="view-tasks" class="view" hidden>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Task library</h2>
+          <p class="sub" id="lib-summary">Loading…</p>
+        </div>
+        <div class="profile-bar" id="lib-profile-bar"></div>
+      </div>
+      <p class="profile-desc" id="lib-profile-desc" hidden></p>
+      <div>
+        <div class="actions">
+          <button type="button" id="lib-new" class="primary">+ New task</button>
+          <button type="button" id="lib-ai" title="Get a prompt that asks Claude or another assistant to write tasks in the import format">Prompt for AI…</button>
+          <button type="button" id="lib-import">Import JSON…</button>
+          <button type="button" id="lib-export">Export JSON</button>
+        </div>
+      </div>
+      <div id="lib-note" class="note small" hidden></div>
+    </div>
+
+    <div class="card">
+      <h2>Coverage</h2>
+      <p class="sub">Tasks per category and level. Darker = more tasks; dashed = none. Click a cell, row or column to filter the list below.</p>
+      <div class="table-wrap" id="lib-coverage"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>Tasks <span class="muted" id="lib-count"></span></h2>
+          <p class="sub">Click a task to edit it. A task's gold answer must pass its own check before it can be saved.</p>
+        </div>
+        <div class="explorer-controls" id="lib-filters">
+          <input type="search" id="lib-q" placeholder="Search id, prompt, answer…" aria-label="Search tasks">
+          <select id="lib-level" aria-label="Level"></select>
+          <select id="lib-cat" aria-label="Category"></select>
+          <select id="lib-type" aria-label="Check type"></select>
+          <button type="button" id="lib-clear">Clear</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="grid compact" id="lib-table"></table></div>
+    </div>
+
+    <div class="row-2">
+      <div class="card">
+        <h2>Levels</h2>
+        <p class="sub">Name and describe difficulty levels. Changes save when you leave a field. A level can be removed once it has no tasks.</p>
+        <div class="table-wrap" id="lib-levels"></div>
+      </div>
+      <div class="card">
+        <h2>Categories</h2>
+        <p class="sub">Task types shown in the dashboard. The id is stored in results, so it cannot change; the label and description can.</p>
+        <div class="table-wrap" id="lib-cats"></div>
+      </div>
+    </div>
+  </section>
 </main>
+
+<dialog id="lib-dialog" class="modal" aria-labelledby="lib-dialog-title"></dialog>
 
 <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 

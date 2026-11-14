@@ -14,8 +14,10 @@ import (
 	"llm-bench/internal/bench"
 )
 
-// Build returns the standalone report for runs.
-func Build(web fs.FS, runs []*bench.RunFile, now time.Time) ([]byte, error) {
+// Build returns the standalone report for runs. categories gives the labels
+// and order of task categories (nil: the dashboard's defaults); profiles maps
+// profile ids to display names.
+func Build(web fs.FS, runs []*bench.RunFile, categories []bench.Category, profiles map[string]string, now time.Time) ([]byte, error) {
 	read := func(name string) (string, error) {
 		b, err := fs.ReadFile(web, name)
 		if err != nil {
@@ -40,7 +42,7 @@ func Build(web fs.FS, runs []*bench.RunFile, now time.Time) ([]byte, error) {
 		return nil, err
 	}
 	// json.Marshal escapes <, > and &, so the data cannot close the script tag.
-	data, err := json.Marshal(map[string]any{"runs": runs, "generated": now.Format(time.RFC3339)})
+	data, err := json.Marshal(map[string]any{"runs": runs, "categories": categories, "profiles": profiles, "generated": now.Format(time.RFC3339)})
 	if err != nil {
 		return nil, err
 	}

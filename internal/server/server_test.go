@@ -40,7 +40,7 @@ func newTestServer(t *testing.T, delay time.Duration) (*httptest.Server, *bench.
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(Config{Store: store, Tasks: os.DirFS("../../tasks"), Web: llmbench.Web(),
+	srv, err := New(Config{Store: store, Tasks: os.DirFS("../bench/testdata/tasks"), Web: llmbench.Web(),
 		NewProvider: func(string, ProviderOptions) (provider.Provider, error) { return slowFake{delay}, nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestResumeEndpoint(t *testing.T) {
 	}
 	var mu sync.Mutex
 	fails := 2
-	srv, err := New(Config{Store: store, Tasks: os.DirFS("../../tasks"), Web: llmbench.Web(),
+	srv, err := New(Config{Store: store, Tasks: os.DirFS("../bench/testdata/tasks"), Web: llmbench.Web(),
 		NewProvider: func(string, ProviderOptions) (provider.Provider, error) { return flaky{&mu, &fails}, nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestOpenAICompatibleRunRemembersServerForResume(t *testing.T) {
 	defer fake.Close()
 
 	store, _ := bench.NewStore(t.TempDir())
-	srv, err := New(Config{Store: store, Tasks: os.DirFS("../../tasks"), Web: llmbench.Web()})
+	srv, err := New(Config{Store: store, Tasks: os.DirFS("../bench/testdata/tasks"), Web: llmbench.Web()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,5 +336,194 @@ func TestOpenAICompatibleRunRemembersServerForResume(t *testing.T) {
 	}
 	if m := wait().Meta(); m.Errors != 0 || m.Scored != 10 {
 		t.Errorf("after resume: %+v", m)
+	}
+}
+
+func TestLibraryEndpoints(t *testing.T) {
+	store, err := bench.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir() + "/tasks" // missing: the first edit creates it from the built-in set
+	srv, err := New(Config{Store: store, Tasks: os.DirFS("../bench/testdata/tasks"), TasksDir: dir, Web: llmbench.Web(),
+		NewProvider: func(string, ProviderOptions) (provider.Provider, error) { return slowFake{time.Millisecond}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(srv.Handler())
+	t.Cleanup(func() { srv.Shutdown(); hs.Close() })
+
+	code, lib := do(t, "GET", hs.URL+"/api/library", "")
+	if code != 200 || len(lib["tasks"].([]any)) != 100 || lib["writable"] != true || lib["on_disk"] != false {
+		t.Fatalf("library = %d writable=%v on_disk=%v", code, lib["writable"], lib["on_disk"])
+	}
+	task := `{"id":"new-1","level":11,"category":"math","prompt":"What is 6 x 7? Reply with only the number.","check":{"type":"equals","expected":"42"},"gold":"42"}`
+	code, out := do(t, "POST", hs.URL+"/api/library/tasks", task)
+	if code != 201 || len(out["warnings"].([]any)) != 1 {
+		t.Fatalf("create = %d %v", code, out)
+	}
+	if code, _ = do(t, "POST", hs.URL+"/api/library/tasks", task); code != 400 {
+		t.Errorf("duplicate create = %d", code)
+	}
+	code, info := do(t, "GET", hs.URL+"/api/info", "")
+	if lv := info["levels"].(map[string]any); code != 200 || lv["11"] != float64(1) {
+		t.Errorf("info levels = %v", info["levels"])
+	}
+	// a run on the new level uses the edited library
+	code, _ = do(t, "POST", hs.URL+"/api/runs", `{"provider":"fake","settings":{"models":["m1"],"levels":[11],"modes":["off"],"variants":["plain"]}}`)
+	if code != 201 {
+		t.Errorf("run on level 11 = %d", code)
+	}
+	if code, _ = do(t, "PUT", hs.URL+"/api/library/tasks/new-1", strings.Replace(task, `"gold":"42"`, `"gold":"41"`, 1)); code != 400 {
+		t.Errorf("update with failing gold = %d", code)
+	}
+	if code, _ = do(t, "PUT", hs.URL+"/api/library/categories/math", `{"label":"Maths"}`); code != 204 {
+		t.Errorf("rename category label = %d", code)
+	}
+	if code, _ = do(t, "DELETE", hs.URL+"/api/library/categories/math", ""); code != 400 {
+		t.Errorf("delete used category = %d", code)
+	}
+	if code, _ = do(t, "PUT", hs.URL+"/api/library/levels/11", `{"name":"Expert"}`); code != 204 {
+		t.Errorf("name level = %d", code)
+	}
+	code, out = do(t, "POST", hs.URL+"/api/library/check", `{"check":{"type":"equals","expected":"42"},"answer":"42."}`)
+	if code != 200 || out["pass"] != true {
+		t.Errorf("check = %v", out)
+	}
+	code, out = do(t, "POST", hs.URL+"/api/library/ai-prompt", `{"count":5,"levels":[3],"categories":["math"]}`)
+	if p, _ := out["prompt"].(string); code != 200 || !strings.Contains(p, "`math`") || !strings.Contains(p, `"format": "llm-bench-tasks"`) {
+		t.Errorf("ai prompt = %d %.200s", code, p)
+	}
+
+	// export → import (dry run) changes nothing
+	resp, err := http.Get(hs.URL + "/api/library/export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(resp.Header.Get("Content-Disposition"), "llm-bench-tasks-") {
+		t.Errorf("export headers = %v", resp.Header)
+	}
+	code, out = do(t, "POST", hs.URL+"/api/library/import?dry_run=1", string(exported))
+	rep := out["report"].(map[string]any)
+	if code != 200 || rep["unchanged"] != float64(101) || len(rep["added"].([]any)) != 0 || rep["applied"] != false {
+		t.Errorf("round trip = %d %v", code, rep)
+	}
+	code, out = do(t, "POST", hs.URL+"/api/library/import", `[{"id":"x","level":2,"category":"math","prompt":"1+1?","check":{"type":"equals","expected":"2"},"gold":"3"}]`)
+	if code != 422 || len(out["report"].(map[string]any)["errors"].([]any)) != 1 {
+		t.Errorf("bad import = %d %v", code, out)
+	}
+	if code, _ = do(t, "DELETE", hs.URL+"/api/library/tasks/new-1", ""); code != 204 {
+		t.Errorf("delete = %d", code)
+	}
+
+	// read-only library
+	hs2, _ := newTestServer(t, time.Millisecond)
+	if code, _ = do(t, "POST", hs2.URL+"/api/library/tasks", task); code != 403 {
+		t.Errorf("read-only create = %d", code)
+	}
+}
+
+func waitDone(t *testing.T, url, id string) map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		_, run := do(t, "GET", url+"/api/runs/"+id, "")
+		if run["status"] != bench.StatusRunning {
+			return run
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("run did not finish")
+	return nil
+}
+
+func TestProfilesEndpointsAndMultiProfileRun(t *testing.T) {
+	store, err := bench.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	srv, err := New(Config{Store: store, Tasks: os.DirFS("../bench/testdata/tasks"), TasksDir: root + "/tasks", ProfilesDir: root + "/profiles",
+		Web: llmbench.Web(), NewProvider: func(string, ProviderOptions) (provider.Provider, error) { return slowFake{time.Millisecond}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := httptest.NewServer(srv.Handler())
+	t.Cleanup(func() { srv.Shutdown(); hs.Close() })
+
+	code, out := do(t, "POST", hs.URL+"/api/profiles", `{"id":"p2","name":"Copy","from":"default"}`)
+	if code != 201 || out["profile"].(map[string]any)["tasks"] != float64(100) {
+		t.Fatalf("copy profile = %d %v", code, out)
+	}
+	// a chat reply as a string bundle; one bad task → 422 and no profile
+	bad := `{"id":"bad","bundle":"` + "```json\\n[{\\\"id\\\":\\\"x\\\",\\\"level\\\":1,\\\"category\\\":\\\"nope\\\",\\\"prompt\\\":\\\"?\\\",\\\"check\\\":{\\\"type\\\":\\\"equals\\\",\\\"expected\\\":\\\"1\\\"},\\\"gold\\\":\\\"1\\\"}]\\n```" + `"}`
+	if code, out = do(t, "POST", hs.URL+"/api/profiles", bad); code != 422 {
+		t.Errorf("bad bundle = %d %v", code, out)
+	}
+	if code, out = do(t, "POST", hs.URL+"/api/profiles", `{"id":"mine","name":"My task","description":"Extract order numbers."}`); code != 201 {
+		t.Fatalf("empty profile = %d %v", code, out)
+	}
+	code, list := do(t, "GET", hs.URL+"/api/profiles", "")
+	if code != 200 || len(list["profiles"].([]any)) != 3 {
+		t.Fatalf("profiles = %v", list)
+	}
+
+	// library calls are scoped by ?profile=
+	if code, _ = do(t, "PUT", hs.URL+"/api/library/categories/orders?profile=mine", `{"label":"Orders"}`); code != 204 {
+		t.Fatalf("category in mine = %d", code)
+	}
+	task := `{"id":"add","level":1,"category":"orders","prompt":"Order #A-17 shipped. Reply with only the order number.","check":{"type":"equals","expected":"A-17"},"gold":"A-17"}`
+	if code, out = do(t, "POST", hs.URL+"/api/library/tasks?profile=mine", task); code != 201 {
+		t.Fatalf("task in mine = %d %v", code, out)
+	}
+	_, lib := do(t, "GET", hs.URL+"/api/library?profile=mine", "")
+	if len(lib["tasks"].([]any)) != 1 || lib["name"] != "My task" {
+		t.Errorf("mine = %v", lib)
+	}
+	_, def := do(t, "GET", hs.URL+"/api/library", "")
+	if len(def["tasks"].([]any)) != 100 {
+		t.Errorf("default changed: %d tasks", len(def["tasks"].([]any)))
+	}
+	if code, _ = do(t, "GET", hs.URL+"/api/library?profile=..%2Fetc", ""); code != 404 {
+		t.Errorf("unknown profile = %d", code)
+	}
+
+	// one run over three profiles; "add" exists in all of them
+	code, meta := do(t, "POST", hs.URL+"/api/runs", `{"provider":"fake","settings":{"profiles":["default","p2","mine"],"models":["m1"],"levels":[1],"modes":["off"],"variants":["plain"]}}`)
+	if code != 201 || meta["total"] != float64(21) {
+		t.Fatalf("multi-profile run = %d %v", code, meta)
+	}
+	run := waitDone(t, hs.URL, meta["id"].(string))
+	byProfile := map[string]int{}
+	for _, r := range run["results"].([]any) {
+		res := r.(map[string]any)
+		p, _ := res["profile"].(string)
+		if res["task_id"] == "add" {
+			byProfile[p]++
+		}
+	}
+	if byProfile[""] != 1 || byProfile["p2"] != 1 || byProfile["mine"] != 1 {
+		t.Errorf("results for task add by profile = %v", byProfile)
+	}
+	_, runs := do(t, "GET", hs.URL+"/api/runs", "")
+	if ps := runs["runs"].([]any)[0].(map[string]any)["profiles"].([]any); len(ps) != 3 {
+		t.Errorf("run profiles = %v", ps)
+	}
+	_, lib = do(t, "GET", hs.URL+"/api/library?profile=mine", "")
+	if lib["usage"].(map[string]any)["add"] != float64(1) {
+		t.Errorf("usage in mine = %v", lib["usage"])
+	}
+
+	if code, out = do(t, "DELETE", hs.URL+"/api/profiles/p2", ""); code != 200 || !strings.Contains(out["moved_to"].(string), ".trash") {
+		t.Errorf("delete = %d %v", code, out)
+	}
+	if code, _ = do(t, "DELETE", hs.URL+"/api/profiles/default", ""); code != 400 {
+		t.Errorf("delete default = %d", code)
+	}
+	code, info := do(t, "GET", hs.URL+"/api/info", "")
+	if code != 200 || len(info["profiles"].([]any)) != 2 {
+		t.Errorf("info profiles = %v", info["profiles"])
 	}
 }

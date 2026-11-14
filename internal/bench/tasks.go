@@ -4,6 +4,7 @@ package bench
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -13,10 +14,12 @@ import (
 	"strings"
 )
 
-// MaxLevel is the hardest difficulty level.
-const MaxLevel = 10
+// MaxLevel is the highest level number a task set may use. The built-in set
+// fills levels 1-10; the task library can add levels up to this number.
+const MaxLevel = 20
 
 // ParseLevels turns "1", "1,3,5", "2-4" or "all" into a sorted list of levels.
+// "all" means every level number; LoadLevels skips the ones without tasks.
 func ParseLevels(spec string) ([]int, error) {
 	spec = strings.ToLower(strings.TrimSpace(spec))
 	if spec == "" {
@@ -67,16 +70,67 @@ func ParseLevels(spec string) ([]int, error) {
 	return out, nil
 }
 
-// Categories lists the ten task categories in display order.
+// Categories lists the built-in task categories in display order. The task
+// library can add more (see Library).
 var Categories = []string{"count", "reverse", "math", "sort", "logic", "json", "tool", "extract", "format", "convert"}
 
+// DefaultProfile is the API name of the default task set (the tasks/ folder,
+// or the built-in tasks). Run files store it as "" so older runs need no change.
+const DefaultProfile = "default"
+
+// NormProfile maps a profile name to its stored form: "" for the default.
+func NormProfile(p string) string {
+	p = strings.TrimSpace(p)
+	if p == DefaultProfile {
+		return ""
+	}
+	return p
+}
+
+// ProfileName maps a stored profile to its API name: "default" for "".
+func ProfileName(p string) string {
+	if p = NormProfile(p); p == "" {
+		return DefaultProfile
+	}
+	return p
+}
+
+// TaskKey identifies a task across profiles: the bare ID for the default
+// profile, "profile/id" otherwise.
+func TaskKey(profile, id string) string {
+	if p := NormProfile(profile); p != "" {
+		return p + "/" + id
+	}
+	return id
+}
+
+// ErrNoTasks is returned when the chosen levels hold no tasks.
+var ErrNoTasks = errors.New("no tasks")
+
+// LevelsOf returns the sorted levels that tasks belong to.
+func LevelsOf(tasks []Task) []int {
+	seen := map[int]bool{}
+	for _, t := range tasks {
+		seen[t.Level] = true
+	}
+	return sortedKeys(seen)
+}
+
+// LevelFile is the file name that holds one level's tasks.
+func LevelFile(level int) string { return fmt.Sprintf("level-%02d.json", level) }
+
 // LoadLevels loads level-NN.json from fsys for each level, tagging tasks with
-// their level. Task IDs must be unique across all loaded levels.
+// their level. Levels whose file is missing or empty are skipped, so "all"
+// works for any task set; it is an error only when no level has tasks.
+// Task IDs must be unique across all loaded levels.
 func LoadLevels(fsys fs.FS, levels []int) ([]Task, error) {
 	var all []Task
 	seen := map[string]int{}
 	for _, lv := range levels {
-		tasks, err := LoadTasks(fsys, path.Join(".", fmt.Sprintf("level-%02d.json", lv)))
+		tasks, err := LoadTasks(fsys, path.Join(".", LevelFile(lv)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -88,6 +142,9 @@ func LoadLevels(fsys fs.FS, levels []int) ([]Task, error) {
 			tasks[i].Level = lv
 		}
 		all = append(all, tasks...)
+	}
+	if len(all) == 0 {
+		return nil, fmt.Errorf("%w in level(s) %v", ErrNoTasks, levels)
 	}
 	return all, nil
 }
@@ -102,8 +159,11 @@ type Task struct {
 	// Gold is a known-correct reply. It is used only by the test suite to prove
 	// that the check accepts a right answer.
 	Gold string `json:"gold,omitempty"`
-	// Level (1-10) is set when tasks are loaded from a level file.
+	// Level (1-MaxLevel) is set when tasks are loaded from a level file.
 	Level int `json:"level,omitempty"`
+	// Profile is the task set the task came from ("" = the default profile).
+	// It is set when tasks are handed out for a run, never stored in task files.
+	Profile string `json:"-"`
 	// Example is an optional worked example for the "example" prompt variant.
 	// It must be a different item from the test, so the model cannot copy the answer.
 	Example *Example `json:"example,omitempty"`
@@ -134,44 +194,95 @@ type Check struct {
 	Values   map[string]string `json:"values,omitempty"`
 }
 
-// LoadTasks reads and validates one task file from fsys.
+// LoadTasks reads and validates one task file from fsys. An empty file (or
+// "[]") gives no tasks and no error.
 func LoadTasks(fsys fs.FS, path string) ([]Task, error) {
 	data, err := fs.ReadFile(fsys, path)
 	if err != nil {
 		return nil, fmt.Errorf("read tasks: %w", err)
 	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil, nil
+	}
 	var tasks []Task
 	if err := json.Unmarshal(data, &tasks); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if len(tasks) == 0 {
-		return nil, fmt.Errorf("%s contains no tasks", path)
-	}
 	seen := map[string]bool{}
 	for _, t := range tasks {
-		if t.ID == "" || t.Prompt == "" {
-			return nil, fmt.Errorf("task needs id and prompt: %+v", t)
-		}
-		if t.Category == "" {
-			return nil, fmt.Errorf("task %q: category is required", t.ID)
+		if err := t.validateBasic(); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		if seen[t.ID] {
 			return nil, fmt.Errorf("duplicate task id %q", t.ID)
 		}
 		seen[t.ID] = true
-		if e := t.Example; e != nil {
-			if e.Prompt == "" || e.Answer == "" {
-				return nil, fmt.Errorf("task %q: example needs prompt and answer", t.ID)
-			}
-			if e.Prompt == t.Prompt {
-				return nil, fmt.Errorf("task %q: example prompt must differ from the task prompt", t.ID)
-			}
-		}
-		if err := t.Check.validate(); err != nil {
-			return nil, fmt.Errorf("task %q: %w", t.ID, err)
-		}
 	}
 	return tasks, nil
+}
+
+// validateBasic checks what every task needs to be runnable.
+func (t Task) validateBasic() error {
+	if t.ID == "" || t.Prompt == "" {
+		return fmt.Errorf("task needs id and prompt (id %q)", t.ID)
+	}
+	if t.Category == "" {
+		return fmt.Errorf("task %q: category is required", t.ID)
+	}
+	if e := t.Example; e != nil {
+		if e.Prompt == "" || e.Answer == "" {
+			return fmt.Errorf("task %q: example needs prompt and answer", t.ID)
+		}
+		if e.Prompt == t.Prompt {
+			return fmt.Errorf("task %q: example prompt must differ from the task prompt", t.ID)
+		}
+	}
+	if err := t.Check.validate(); err != nil {
+		return fmt.Errorf("task %q: %w", t.ID, err)
+	}
+	return nil
+}
+
+// MarshalJSON writes Values in the order of Keys (then any others sorted),
+// so saved files read the way they were written instead of alphabetically.
+func (c Check) MarshalJSON() ([]byte, error) {
+	type plain Check
+	p := plain(c)
+	p.Values = nil
+	data, err := json.Marshal(p)
+	if err != nil || len(c.Values) == 0 {
+		return data, err
+	}
+	var order []string
+	done := map[string]bool{}
+	for _, k := range c.Keys {
+		if _, ok := c.Values[k]; ok && !done[k] {
+			order, done[k] = append(order, k), true
+		}
+	}
+	var rest []string
+	for k := range c.Values {
+		if !done[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	order = append(order, rest...)
+	var b strings.Builder
+	b.Write(data[:len(data)-1])
+	b.WriteString(`,"values":{`)
+	for i, k := range order {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		kj, _ := json.Marshal(k)
+		vj, _ := json.Marshal(c.Values[k])
+		b.Write(kj)
+		b.WriteByte(':')
+		b.Write(vj)
+	}
+	b.WriteString("}}")
+	return []byte(b.String()), nil
 }
 
 func (c Check) validate() error {

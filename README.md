@@ -115,6 +115,7 @@ other OpenRouter results.
 ./llm-bench run -provider groq -models "llama-3.1-8b-instant" -level all -think off,on
 ./llm-bench run -provider lmstudio -models "gemma-3-4b-it" -level 1-5        # LM Studio's server running
 ./llm-bench run -provider custom -base-url http://localhost:8000/v1 -models "my-model"
+./llm-bench run -provider ollama -models "gemma4:e4b" -profile invoices,support -level all   # your own task sets
 ./llm-bench providers                             # providers, addresses, which keys are set
 ./llm-bench models -provider openrouter -free
 ./llm-bench report -o report.html                 # every saved run, or list run IDs
@@ -122,10 +123,10 @@ other OpenRouter results.
 ./llm-bench resume 20261110-075700-ab12          # re-send a run's failed and unsent requests
 ```
 
-`run` flags: `-level` (`1`, `1,3,5`, `2-4`, `all`), `-think` (`off,on,default`), `-prompts` (`plain,example`),
+`run` flags: `-profile` (task sets, comma-separated; default `default`), `-level` (`1`, `1,3,5`, `2-4`, `all`), `-think` (`off,on,default`), `-prompts` (`plain,example`),
 `-runs` (repetitions, each with a new seed), `-temperature`, `-max-tokens` (default 2048, reasoning included),
 `-timeout`, `-name`, and for cloud providers `-interval` (default: the provider's) and `-retries` (default 3), and
-`-base-url` for OpenAI-compatible servers. `serve` flags: `-addr`, `-results`, `-tasks`, `-ollama`, and `-web DIR` to serve the dashboard
+`-base-url` for OpenAI-compatible servers. `serve` flags: `-addr`, `-results`, `-tasks`, `-profiles`, `-ollama`, and `-web DIR` to serve the dashboard
 from disk while editing it.
 
 ## The dashboard
@@ -157,14 +158,98 @@ Light and dark themes follow the system; the button in the top bar switches them
 
 ## Tasks
 
-`tasks/level-01.json` … `level-10.json`, 10 tasks each, one per category: counting, string operations, arithmetic,
-sorting, logic, JSON output, tool use, extraction, formatting, conversion. Level 1 is the original sanity set. Each
-task has a `check` (`equals`, `regex`, `words`, `json_keys`), a `gold` answer (the tests prove every check accepts it),
-and an `example` on a different item for the "with worked example" prompt (the tests prove no example answer passes
-its own task).
+The built-in set is `tasks/level-01.json` … `level-10.json`, 10 tasks each, one per category: counting, string
+operations, arithmetic, sorting, logic, JSON output, tool use, extraction, formatting, conversion. `tasks/meta.json`
+holds the category labels and descriptions and optional level names. Each task has a `check` (`equals`, `regex`,
+`words`, `json_keys`), a `gold` answer that must pass that check, and an `example` on a different item for the
+"with worked example" prompt.
 
-If a `tasks/` folder exists next to where you run the app it is used, otherwise the built-in copy. Edit the files to
-change the benchmark, but note that results are only comparable on the same task set.
+### Profiles: your own task sets
+
+A **profile** is a separate task set with its own tasks, levels and categories, for testing models on one use case
+(say, invoice extraction or support-email triage). The set described above is the **Default** profile, in `tasks/`.
+Every other profile is a folder under `profiles/` (the `-profiles` flag) with the same files:
+
+```
+profiles/invoices/meta.json        name, description, categories, level names
+profiles/invoices/level-01.json    tasks, one level per file
+```
+
+In the **Tasks** tab, the profile menu switches between profiles; everything on the page (tasks, coverage, levels,
+categories, import, export, AI prompt) applies to the selected one only. **New profile…** creates one in one of four
+ways: empty (you define the categories), empty with the 10 standard categories, a copy of another profile, or
+imported from an exported file or an AI reply. Creating never touches an existing profile, and a failed import
+leaves nothing behind.
+
+The profile's **description** is the brief for **Prompt for AI…**. Write what the models must be good at, and the
+assistant is asked for tasks from that domain. If the profile has no categories yet, the assistant is asked to
+propose them as well. **Delete** moves the profile's folder to `profiles/.trash/`, so you can move it back to restore
+it. The Default profile can't be deleted.
+
+**Running profiles:** in **New run**, tick one or more profiles. The level chips and the request estimate add up the
+tasks of the ticked profiles; a profile that lacks a chosen level simply adds no tasks for it. Every result records
+its profile, so the same task id can exist in several profiles. Resume re-sends each request against its own profile.
+
+**Reading results:** the dashboard shows one profile at a time, because pass rates on different task sets can't be
+compared. When the selected runs cover several profiles, a **Profile** filter appears. It starts on the newest run's
+profile. **All, side by side** gives each model one row per profile. **Saved runs** has a Profile column. Runs made
+before profiles existed count as Default.
+
+Whether `profiles/` belongs in git is up to you: commit it to share task sets, or add it to `.gitignore` to keep
+them local.
+
+### Managing tasks in the dashboard
+
+The **Tasks** tab is the task library of the selected profile:
+
+- **Coverage** is a category × level grid of task counts. Click a cell, row or column to filter the list.
+- **Tasks** lists every task. Click one to edit its id, level, category, prompt, check, gold answer and worked example.
+  The editor scores the gold and example answers as you type, using the same check the runner uses. A task whose
+  gold answer fails its check cannot be saved. There's also a box to try any answer.
+- **Levels** lets you name and describe levels and add new ones, up to level 20.
+- **Categories** lets you add categories, edit their labels and descriptions, and reorder them. A category's id is
+  stored in results, so it never changes.
+- A task, level or category can be deleted only when nothing depends on it. If you edit a task that saved runs used,
+  the editor warns you: the dashboard merges results by task id, so changing a task in place mixes old and new
+  results. **Save as new** keeps the old task instead.
+
+Edits are written to the `-tasks` folder (default `tasks/`). If that folder doesn't exist yet, your first change
+creates it from the built-in set. Files keep the same one-task-per-line format, so diffs stay small. Results are
+only comparable on the same task set.
+
+### Import, export and writing tasks with an AI
+
+**Export JSON** downloads a bundle. **Import JSON** accepts that bundle, a plain array of tasks, or a whole chat reply
+containing a ```` ```json ```` block:
+
+```json
+{
+  "format": "llm-bench-tasks", "version": 1,
+  "categories": [{"id": "translate", "label": "Translation", "description": "Translate short phrases."}],
+  "levels": [{"level": 11, "name": "Expert"}],
+  "tasks": [
+    {"id": "ai-l3-math-1", "level": 3, "category": "math",
+     "prompt": "What is 12 × 13? Reply with only the number.",
+     "check": {"type": "equals", "expected": "156"}, "gold": "156",
+     "example": {"prompt": "What is 11 × 14? Reply with only the number.", "answer": "154"}}
+  ]
+}
+```
+
+**Preview** validates everything first and lists what would be added, updated or deleted, with each problem tied to
+its task number. Import is all-or-nothing. **Merge** adds new ids and updates existing ones. **Replace** makes the
+library exactly the file. Categories defined in the file are created. Tasks without a `level` take the one you choose
+in the dialog.
+
+**Prompt for AI…** builds instructions for Claude or another assistant: the format, the check types and their rules,
+your category ids and descriptions, two of your real tasks as examples, and an id prefix so new ids don't clash. Pick
+how many tasks, which levels and categories, optionally a new category and extra notes. Then copy the prompt, paste
+the assistant's reply into **Import**, and preview it.
+
+The API is under `/api/library` (`GET`, `POST /tasks`, `PUT|DELETE /tasks/{id}`, `PUT|DELETE /categories/{id}`,
+`PUT|DELETE /levels/{n}`, `GET /export`, `POST /import?mode=merge|replace&dry_run=1&level=N`, `POST /ai-prompt`,
+`POST /check`); each takes `?profile=<id>` (default: the Default profile). Profiles themselves are under
+`/api/profiles` (`GET`, `POST {id, name, description, from, standard_categories, bundle}`, `PUT|DELETE /{id}`).
 
 The "with worked example" prompt writes the example into the same message:
 
