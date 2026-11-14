@@ -62,7 +62,11 @@ func (l *Library) AIPrompt(o AIPromptOptions, fallback []Task) string {
 		if meta.Description != "" {
 			p(" Its purpose: %s", meta.Description)
 		}
-		p("\nEvery task must test a skill this use case needs, with realistic inputs from that domain.\n\n")
+		p("\nEvery task must test a skill this use case needs, with realistic inputs from that domain.\n")
+		if meta.SystemPrompt != "" {
+			p("The models answer every task with this system prompt, so write prompts that fit it:\n\n> %s\n", strings.ReplaceAll(meta.SystemPrompt, "\n", "\n> "))
+		}
+		p("\n")
 	}
 
 	p("## What to write\n\n")

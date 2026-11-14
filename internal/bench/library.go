@@ -41,17 +41,21 @@ type LevelInfo struct {
 type Meta struct {
 	// Name and Description describe the task set (the profile): what it
 	// tests and for which use case.
-	Name        string      `json:"name,omitempty"`
-	Description string      `json:"description,omitempty"`
-	Categories  []Category  `json:"categories"`
-	Levels      []LevelInfo `json:"levels"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	// SystemPrompt is sent as the system message with every task of the set,
+	// the way the use case would run in production.
+	SystemPrompt string      `json:"system_prompt,omitempty"`
+	Categories   []Category  `json:"categories"`
+	Levels       []LevelInfo `json:"levels"`
 }
 
 // ProfileRef names the task set a bundle came from.
 type ProfileRef struct {
-	ID          string `json:"id,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Description string `json:"description,omitempty"`
+	ID           string `json:"id,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Description  string `json:"description,omitempty"`
+	SystemPrompt string `json:"system_prompt,omitempty"`
 }
 
 // Bundle is the import/export format: tasks with their level set, plus the
@@ -183,6 +187,32 @@ func (l *Library) Info() (name, description string) {
 	return l.meta.Name, l.meta.Description
 }
 
+// SystemPrompt returns the task set's system prompt.
+func (l *Library) SystemPrompt() string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.meta.SystemPrompt
+}
+
+// SetSystemPrompt changes the system prompt sent with every task.
+func (l *Library) SetSystemPrompt(prompt string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.Writable() {
+		return ErrReadOnly
+	}
+	meta := cloneMeta(l.meta)
+	meta.SystemPrompt = strings.TrimSpace(prompt)
+	return l.commit(l.tasks, meta)
+}
+
+// stamp marks a task handed out for a run with its profile and system
+// prompt. Called with mu held.
+func (l *Library) stamp(t Task) Task {
+	t.Profile, t.System = l.id, l.meta.SystemPrompt
+	return t
+}
+
 // SetInfo changes the task set's name and description. It also creates the
 // folder of a new, empty profile.
 func (l *Library) SetInfo(name, description string) error {
@@ -225,7 +255,7 @@ func normalizeMeta(m Meta, tasks []Task) Meta {
 		levels = append(levels, x)
 	}
 	sort.Slice(levels, func(i, j int) bool { return levels[i].Level < levels[j].Level })
-	return Meta{Name: m.Name, Description: m.Description, Categories: cats, Levels: levels}
+	return Meta{Name: m.Name, Description: m.Description, SystemPrompt: m.SystemPrompt, Categories: cats, Levels: levels}
 }
 
 // Snapshot returns copies of the tasks and meta.
@@ -241,8 +271,7 @@ func (l *Library) ByID() map[string]Task {
 	defer l.mu.RUnlock()
 	out := make(map[string]Task, len(l.tasks))
 	for _, t := range cloneTasks(l.tasks) {
-		t.Profile = l.id
-		out[t.ID] = t
+		out[t.ID] = l.stamp(t)
 	}
 	return out
 }
@@ -253,9 +282,7 @@ func (l *Library) Find(id string) (Task, bool) {
 	defer l.mu.RUnlock()
 	for _, t := range l.tasks {
 		if t.ID == id {
-			t = cloneTasks([]Task{t})[0]
-			t.Profile = l.id
-			return t, true
+			return l.stamp(cloneTasks([]Task{t})[0]), true
 		}
 	}
 	return Task{}, false
@@ -293,7 +320,7 @@ func (l *Library) Load(levels []int) ([]Task, error) {
 	}
 	out = cloneTasks(out)
 	for i := range out {
-		out[i].Profile = l.id
+		out[i] = l.stamp(out[i])
 	}
 	return out, nil
 }
@@ -573,7 +600,7 @@ func (l *Library) Export(levels []int, categories []string) Bundle {
 		inCat[c] = true
 	}
 	b := Bundle{Format: BundleFormat, Version: 1, Tasks: []Task{},
-		Profile: &ProfileRef{ID: ProfileName(l.id), Name: l.meta.Name, Description: l.meta.Description}}
+		Profile: &ProfileRef{ID: ProfileName(l.id), Name: l.meta.Name, Description: l.meta.Description, SystemPrompt: l.meta.SystemPrompt}}
 	usedCat, usedLv := map[string]bool{}, map[int]bool{}
 	for _, lv := range l.levelsWithTasks() {
 		for _, t := range l.tasks {
@@ -895,7 +922,7 @@ func encodeLevel(tasks []Task) ([]byte, error) {
 func encodeMeta(m Meta) ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString("{\n")
-	for _, f := range [][2]string{{"name", m.Name}, {"description", m.Description}} {
+	for _, f := range [][2]string{{"name", m.Name}, {"description", m.Description}, {"system_prompt", m.SystemPrompt}} {
 		if f[1] != "" {
 			v, err := compactJSON(f[1])
 			if err != nil {
@@ -1016,7 +1043,7 @@ func cloneTasks(in []Task) []Task {
 }
 
 func cloneMeta(m Meta) Meta {
-	return Meta{Name: m.Name, Description: m.Description,
+	return Meta{Name: m.Name, Description: m.Description, SystemPrompt: m.SystemPrompt,
 		Categories: append([]Category{}, m.Categories...), Levels: append([]LevelInfo{}, m.Levels...)}
 }
 
@@ -1046,7 +1073,7 @@ func (l *Library) ByIDList() []Task {
 	defer l.mu.RUnlock()
 	out := cloneTasks(l.tasks)
 	for i := range out {
-		out[i].Profile = l.id
+		out[i] = l.stamp(out[i])
 	}
 	return out
 }

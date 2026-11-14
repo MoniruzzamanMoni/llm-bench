@@ -51,8 +51,11 @@ type RunFile struct {
 	Settings    Settings   `json:"settings"`
 	Total       int        `json:"total"`
 	Tasks       []TaskInfo `json:"tasks"`
-	Results     []Result   `json:"results"`
-	Imported    string     `json:"imported,omitempty"` // source format when converted from another tool
+	// SystemPrompts holds the system prompt used per profile (by API name);
+	// resuming sends the same one even if the profile changed since.
+	SystemPrompts map[string]string `json:"system_prompts,omitempty"`
+	Results       []Result          `json:"results"`
+	Imported      string            `json:"imported,omitempty"` // source format when converted from another tool
 }
 
 // RunMeta is the summary shown in run lists.
@@ -122,6 +125,20 @@ func (f *RunFile) ProfileNames() []string {
 	}
 	if len(out) == 0 {
 		add("")
+	}
+	return out
+}
+
+// SystemPromptsOf collects the system prompts of tasks by profile name.
+func SystemPromptsOf(tasks []Task) map[string]string {
+	var out map[string]string
+	for _, t := range tasks {
+		if t.System != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[ProfileName(t.Profile)] = t.System
+		}
 	}
 	return out
 }

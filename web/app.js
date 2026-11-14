@@ -1595,8 +1595,10 @@
       h("button", { type: "button", onclick: () => openEditProfile(cur) }, "Rename…"),
       cur && !cur.default ? h("button", { type: "button", class: "danger", onclick: () => deleteProfile(cur) }, "Delete") : null].filter(Boolean));
     const desc = $("#lib-profile-desc");
-    desc.hidden = !(cur && cur.description);
-    desc.textContent = cur && cur.description ? cur.description : "";
+    desc.hidden = !(cur && (cur.description || cur.system_prompt));
+    desc.innerHTML = "";
+    if (cur && cur.description) desc.append(cur.description);
+    if (cur && cur.system_prompt) desc.append(cur.description ? h("br") : "", h("span", { class: "muted" }, "System prompt: "), h("i", null, cur.system_prompt));
   }
   async function deleteProfile(p) {
     if (!confirm(`Delete the profile “${p.name}” and its ${p.tasks} tasks? Its folder is moved to the profiles/.trash folder (move it back to restore). Saved runs keep their results.`)) return;
@@ -1606,17 +1608,19 @@
   function openEditProfile(p) {
     const name = h("input", { type: "text", value: p.name || "" });
     const desc = h("textarea", { rows: 4 }); desc.value = p.description || "";
+    const sys = h("textarea", { rows: 3, placeholder: "Optional, e.g. “You are a support agent for Acme. Answer briefly.”" }); sys.value = p.system_prompt || "";
     const err = h("div", { class: "form-error", role: "alert" });
     openDialog("Profile “" + (p.name || p.id) + "”", [
       fieldBox("Name", name),
       fieldBox("Description", desc, "What should the models be good at in this task set? The AI prompt uses this as its brief."),
+      fieldBox("System prompt", sys, "Sent as the system message with every task of this profile, as in production. Runs record the prompt they used."),
       err,
     ], [
       h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Cancel"),
       h("button", { type: "button", class: "primary", onclick: async () => {
         try {
           await api("/api/profiles/" + encodeURIComponent(p.id), { method: "PUT", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: name.value, description: desc.value }) });
+            body: JSON.stringify({ name: name.value, description: desc.value, system_prompt: sys.value }) });
           $("#lib-dialog").close(); await libraryChanged("Profile saved.");
         } catch (e) { err.textContent = e.message; }
       } }, "Save"),
@@ -1630,6 +1634,7 @@
     name.oninput = () => { if (!idTouched) id.value = name.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40); };
     id.oninput = () => { idTouched = true; };
     const desc = h("textarea", { rows: 3, placeholder: "What should the models be good at? e.g. “Pull the invoice number, total and due date out of messy invoice emails.”" });
+    const sys = h("textarea", { rows: 2, placeholder: "e.g. “You extract data from invoices. Reply with exactly what is asked.”" });
     const radio = (value, label, checked) => h("label", { class: "check" }, h("input", { type: "radio", name: "np-start", value, checked }), label);
     const from = h("select", { "aria-label": "Profile to copy" }, profs.map((p) => h("option", { value: p.id }, p.name || p.id)));
     const bundle = h("textarea", { rows: 6, class: "mono", spellcheck: "false", placeholder: "Paste an exported task file or an AI reply with a ```json block" });
@@ -1647,6 +1652,7 @@
       h("p", { class: "sub", style: "margin:0" }, "A profile is a separate task set with its own levels and categories, stored in its own folder. Existing profiles are not touched."),
       h("div", { class: "two-col" }, fieldBox("Name", name), fieldBox("Id", id, "Folder name: lowercase letters, digits, - or _")),
       fieldBox("Description", desc, "Used as the brief when you ask an AI to write tasks for this profile."),
+      fieldBox("System prompt (optional)", sys, "Sent as the system message with every task, the way you'd run the model in production."),
       groupBox("Start with", start),
       importBox,
       err,
@@ -1655,7 +1661,7 @@
       h("button", { type: "button", class: "primary", onclick: async () => {
         err.textContent = "";
         const mode = $('input[name="np-start"]:checked', start).value;
-        const body = { id: id.value.trim(), name: name.value.trim(), description: desc.value.trim(),
+        const body = { id: id.value.trim(), name: name.value.trim(), description: desc.value.trim(), system_prompt: sys.value.trim(),
           standard_categories: mode === "standard", from: mode === "copy" ? from.value : "", bundle: mode === "import" ? bundle.value : null };
         if (!body.id) { err.textContent = "Give the profile an id."; id.focus(); return; }
         if (mode === "import" && !bundle.value.trim()) { err.textContent = "Paste or choose a task file."; bundle.focus(); return; }

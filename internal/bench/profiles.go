@@ -28,17 +28,18 @@ var ErrProfileNotFound = errors.New("profile not found")
 
 // ProfileInfo summarises a profile for lists and the run form.
 type ProfileInfo struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Description string      `json:"description,omitempty"`
-	Default     bool        `json:"default"`
-	Tasks       int         `json:"tasks"`
-	Levels      map[int]int `json:"levels"` // level -> number of tasks
-	Categories  []Category  `json:"categories"`
-	LevelInfo   []LevelInfo `json:"level_info"`
-	Dir         string      `json:"dir"`
-	Writable    bool        `json:"writable"`
-	OnDisk      bool        `json:"on_disk"`
+	ID           string      `json:"id"`
+	Name         string      `json:"name"`
+	Description  string      `json:"description,omitempty"`
+	SystemPrompt string      `json:"system_prompt,omitempty"`
+	Default      bool        `json:"default"`
+	Tasks        int         `json:"tasks"`
+	Levels       map[int]int `json:"levels"` // level -> number of tasks
+	Categories   []Category  `json:"categories"`
+	LevelInfo    []LevelInfo `json:"level_info"`
+	Dir          string      `json:"dir"`
+	Writable     bool        `json:"writable"`
+	OnDisk       bool        `json:"on_disk"`
 }
 
 // Profiles holds every task set.
@@ -127,7 +128,7 @@ func (p *Profiles) List() []ProfileInfo {
 
 func (l *Library) summary(isDefault bool) ProfileInfo {
 	tasks, meta := l.Snapshot()
-	info := ProfileInfo{ID: ProfileName(l.id), Name: meta.Name, Description: meta.Description, Default: isDefault,
+	info := ProfileInfo{ID: ProfileName(l.id), Name: meta.Name, Description: meta.Description, SystemPrompt: meta.SystemPrompt, Default: isDefault,
 		Tasks: len(tasks), Levels: map[int]int{}, Categories: meta.Categories, LevelInfo: meta.Levels,
 		Dir: l.dir, Writable: l.Writable(), OnDisk: l.OnDisk()}
 	if info.Name == "" {
@@ -145,10 +146,11 @@ func (l *Library) summary(isDefault bool) ProfileInfo {
 // CreateProfile describes a new profile. From copies another profile;
 // Bundle imports tasks (any shape Import accepts). Both may be empty.
 type CreateProfile struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	From        string `json:"from"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	From         string `json:"from"`
+	SystemPrompt string `json:"system_prompt"`
 	// StandardCategories starts the profile with the ten built-in categories.
 	StandardCategories bool   `json:"standard_categories"`
 	Bundle             []byte `json:"-"`
@@ -217,6 +219,9 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 			if c.Description == "" {
 				c.Description = b.Profile.Description
 			}
+			if c.SystemPrompt == "" {
+				c.SystemPrompt = b.Profile.SystemPrompt
+			}
 		}
 		if len(b.Tasks) > 0 {
 			r, err := lib.Import(c.Bundle, ImportOptions{})
@@ -236,6 +241,12 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 	if err := lib.SetInfo(c.Name, c.Description); err != nil {
 		cleanup()
 		return nil, rep, err
+	}
+	if c.SystemPrompt != "" {
+		if err := lib.SetSystemPrompt(c.SystemPrompt); err != nil {
+			cleanup()
+			return nil, rep, err
+		}
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		cleanup()

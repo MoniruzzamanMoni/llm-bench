@@ -256,6 +256,7 @@ func Pending(f *RunFile, find func(profile, id string) (Task, bool)) ([]PendingJ
 			return Task{}, fmt.Errorf("task %q is not in the current %q task set, so this run cannot be resumed", id, ProfileName(profile))
 		}
 		t.Profile = NormProfile(profile)
+		t.System = f.SystemPrompts[ProfileName(profile)] // the prompt the run started with
 		return t, nil
 	}
 	var out []PendingJob
@@ -311,7 +312,7 @@ func runOne(ctx context.Context, p provider.Provider, s Settings, task Task, r *
 	temp, seed := s.Temperature, s.Seed+r.Run-1 // a new seed per repetition
 	req := provider.Request{
 		Model:       r.Model,
-		Messages:    []provider.Message{{Role: "user", Content: prompt}},
+		Messages:    messages(task.System, prompt),
 		MaxTokens:   s.MaxTokens,
 		Temperature: &temp,
 		Seed:        &seed,
@@ -385,4 +386,12 @@ func DefaultLookup(byID map[string]Task) func(profile, id string) (Task, bool) {
 		t, ok := byID[id]
 		return t, ok
 	}
+}
+
+// messages builds the chat: the profile's system prompt (if any), then the task.
+func messages(system, prompt string) []provider.Message {
+	if strings.TrimSpace(system) == "" {
+		return []provider.Message{{Role: "user", Content: prompt}}
+	}
+	return []provider.Message{{Role: "system", Content: system}, {Role: "user", Content: prompt}}
 }

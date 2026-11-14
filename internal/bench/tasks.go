@@ -164,6 +164,8 @@ type Task struct {
 	// Profile is the task set the task came from ("" = the default profile).
 	// It is set when tasks are handed out for a run, never stored in task files.
 	Profile string `json:"-"`
+	// System is the profile's system prompt, set together with Profile.
+	System string `json:"-"`
 	// Example is an optional worked example for the "example" prompt variant.
 	// It must be a different item from the test, so the model cannot copy the answer.
 	Example *Example `json:"example,omitempty"`

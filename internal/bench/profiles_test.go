@@ -1,11 +1,14 @@
 package bench
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"llm-bench/internal/provider"
 )
 
 func openTestProfiles(t *testing.T) (*Profiles, string) {
@@ -193,5 +196,68 @@ func TestAIPromptForNewProfile(t *testing.T) {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
+	}
+}
+
+func TestProfileSystemPromptIsSentAndRecorded(t *testing.T) {
+	p, _ := openTestProfiles(t)
+	lib, _, err := p.Create(CreateProfile{ID: "support", StandardCategories: true, SystemPrompt: "You are a support agent. Be brief."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.PutTask("", newTask("s1", 1)); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := p.Load([]string{"default", "support"}, []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{respond: func(provider.Request) (*provider.Response, error) { return &provider.Response{Content: "4"}, nil }}
+	s := Settings{Models: []string{"m"}, Levels: []int{1}}
+	_ = s.Validate()
+	if err := Run(context.Background(), f, s, tasks, nil); err != nil {
+		t.Fatal(err)
+	}
+	var withSystem, without int
+	for _, c := range f.calls {
+		switch {
+		case len(c.Messages) == 2 && c.Messages[0].Role == "system" && c.Messages[0].Content == "You are a support agent. Be brief.":
+			withSystem++
+		case len(c.Messages) == 1 && c.Messages[0].Role == "user":
+			without++
+		default:
+			t.Errorf("unexpected messages %+v", c.Messages)
+		}
+	}
+	if withSystem != 1 || without != 10 {
+		t.Errorf("with system %d, without %d", withSystem, without)
+	}
+	rec := SystemPromptsOf(tasks)
+	if len(rec) != 1 || rec["support"] == "" {
+		t.Errorf("recorded = %v", rec)
+	}
+
+	// resume sends the prompt the run started with, even after it changed
+	run := &RunFile{Settings: s, Tasks: TaskInfos(tasks), SystemPrompts: rec, Total: len(tasks)}
+	if err := lib.SetSystemPrompt("A new prompt."); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := Pending(run, p.Find)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pj := range pending {
+		if pj.Task.Profile == "support" && pj.Task.System != "You are a support agent. Be brief." {
+			t.Errorf("resume system prompt = %q", pj.Task.System)
+		}
+		if pj.Task.Profile == "" && pj.Task.System != "" {
+			t.Errorf("default profile got a system prompt %q", pj.Task.System)
+		}
+	}
+	// it survives a reload and shows in the bundle
+	re, _ := OpenProfiles(p.Default().Dir(), nil, p.Root())
+	sup, _ := re.Get("support")
+	if sup.SystemPrompt() != "A new prompt." || lib.Export(nil, nil).Profile.SystemPrompt != "A new prompt." {
+		t.Errorf("reloaded system prompt = %q", sup.SystemPrompt())
 	}
 }

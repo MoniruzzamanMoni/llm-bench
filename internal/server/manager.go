@@ -53,7 +53,8 @@ func NewManager(store *bench.Store, log *slog.Logger) *Manager {
 func (m *Manager) Start(p provider.Provider, name string, s bench.Settings, tasks []bench.Task) (*bench.RunFile, error) {
 	now := time.Now()
 	f := &bench.RunFile{Version: 1, ID: bench.NewID(now), Name: name, Created: now, Status: bench.StatusRunning,
-		Provider: p.Name(), Settings: s, Total: s.Requests(len(tasks)), Tasks: bench.TaskInfos(tasks), Results: []bench.Result{}}
+		Provider: p.Name(), Settings: s, Total: s.Requests(len(tasks)), Tasks: bench.TaskInfos(tasks), Results: []bench.Result{},
+		SystemPrompts: bench.SystemPromptsOf(tasks)}
 	if f.Name == "" {
 		f.Name = p.Name() + " · " + now.Format("Jan 2 15:04")
 	}

@@ -69,17 +69,18 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 	}
 	name, desc := lib.Info()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"tasks":       tasks,
-		"categories":  meta.Categories,
-		"levels":      meta.Levels,
-		"writable":    lib.Writable(),
-		"dir":         lib.Dir(),
-		"on_disk":     lib.OnDisk(),
-		"max_level":   bench.MaxLevel,
-		"usage":       usage, // task id -> number of saved runs that include it
-		"profile":     bench.ProfileName(lib.Profile()),
-		"name":        name,
-		"description": desc,
+		"tasks":         tasks,
+		"categories":    meta.Categories,
+		"levels":        meta.Levels,
+		"writable":      lib.Writable(),
+		"dir":           lib.Dir(),
+		"on_disk":       lib.OnDisk(),
+		"max_level":     bench.MaxLevel,
+		"usage":         usage, // task id -> number of saved runs that include it
+		"profile":       bench.ProfileName(lib.Profile()),
+		"name":          name,
+		"description":   desc,
+		"system_prompt": lib.SystemPrompt(),
 	})
 }
 
@@ -418,8 +419,9 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
+		Name         string  `json:"name"`
+		Description  string  `json:"description"`
+		SystemPrompt *string `json:"system_prompt"` // absent = unchanged
 	}
 	if !decodeBody(w, r, &req) {
 		return
@@ -427,6 +429,12 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 	if err := lib.SetInfo(req.Name, req.Description); err != nil {
 		libraryError(w, err)
 		return
+	}
+	if req.SystemPrompt != nil {
+		if err := lib.SetSystemPrompt(*req.SystemPrompt); err != nil {
+			libraryError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"profile": s.profileInfo(r.PathValue("id"))})
 }
