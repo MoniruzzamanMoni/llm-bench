@@ -30,6 +30,9 @@ type TaskInfo struct {
 	Level    int    `json:"level"`
 	Category string `json:"category"`
 	Prompt   string `json:"prompt"`
+	// Check is how answers were scored when the run was made (absent in
+	// older runs), so a run can be re-read without the current task set.
+	Check *Check `json:"check,omitempty"`
 }
 
 // RunFile is one benchmark run as stored on disk.
@@ -127,7 +130,8 @@ func (f *RunFile) ProfileNames() []string {
 func TaskInfos(tasks []Task) []TaskInfo {
 	out := make([]TaskInfo, len(tasks))
 	for i, t := range tasks {
-		out[i] = TaskInfo{ID: t.ID, Profile: NormProfile(t.Profile), Level: t.Level, Category: t.Category, Prompt: t.Prompt}
+		c := t.Check
+		out[i] = TaskInfo{ID: t.ID, Profile: NormProfile(t.Profile), Level: t.Level, Category: t.Category, Prompt: t.Prompt, Check: &c}
 	}
 	return out
 }

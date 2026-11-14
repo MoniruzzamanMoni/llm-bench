@@ -90,17 +90,20 @@ func (s Settings) Requests(tasks int) int {
 
 // Result is the outcome of one request.
 type Result struct {
-	Provider         string  `json:"provider"`
-	Model            string  `json:"model"`
-	Mode             string  `json:"mode"`
-	Variant          string  `json:"variant"`
-	Profile          string  `json:"profile,omitempty"` // "" = default profile
-	Level            int     `json:"level"`
-	Category         string  `json:"category"`
-	TaskID           string  `json:"task_id"`
-	Run              int     `json:"run"`
-	Response         string  `json:"response"`
-	Pass             bool    `json:"pass"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Mode     string `json:"mode"`
+	Variant  string `json:"variant"`
+	Profile  string `json:"profile,omitempty"` // "" = default profile
+	Level    int    `json:"level"`
+	Category string `json:"category"`
+	TaskID   string `json:"task_id"`
+	Run      int    `json:"run"`
+	Response string `json:"response"`
+	Pass     bool   `json:"pass"`
+	// LenientPass is the score after forgiving format slips (see
+	// EvaluateLenient); nil in runs made before it existed.
+	LenientPass      *bool   `json:"lenient_pass,omitempty"`
 	Reason           string  `json:"reason,omitempty"`
 	Error            string  `json:"error,omitempty"`
 	Skipped          bool    `json:"skipped,omitempty"`
@@ -344,6 +347,8 @@ func runOne(ctx context.Context, p provider.Provider, s Settings, task Task, r *
 	answer := strings.TrimSpace(stripThinkTags(resp.Content))
 	r.Response = answer
 	r.Pass, r.Reason = task.Check.Evaluate(answer)
+	lenient := task.Check.EvaluateLenient(answer)
+	r.LenientPass = &lenient
 	if !r.Pass && (resp.DoneReason == "length") {
 		r.Reason = fmt.Sprintf("hit %d-token cap (%s)", s.MaxTokens, r.Reason)
 	}

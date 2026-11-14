@@ -107,7 +107,7 @@
     loaded: new Map(),          // runId -> full run file
     selectedRuns: new Set(store.get("selectedRuns", [])),
     // profile: one task set at a time ("" = pick the newest run's), or "__all"
-    filters: { profile: "", levels: new Set(), cats: new Set(CATS), modes: new Set(), variants: new Set(), common: false },
+    filters: { profile: "", scoring: store.get("scoring", "strict"), levels: new Set(), cats: new Set(CATS), modes: new Set(), variants: new Set(), common: false },
     compare: [],                // config keys in comparison, in the order added
     slots: new Map(),           // config key -> colour slot 1..8 (follows the entity)
     sort: { key: "acc", asc: false },
@@ -146,7 +146,11 @@
       for (const r of run.results || []) {
         const taskId = qual(r.profile, r.task_id);
         const t = tasks.get(taskId) || {};
+        // scoring is chosen here once, so every chart and table follows the strict/lenient switch
+        const hasLenient = r.lenient_pass != null;
+        const lenient = state.filters.scoring === "lenient" && hasLenient;
         results.push(Object.assign({}, r, {
+          strict_pass: !!r.pass, has_lenient: hasLenient, pass: lenient ? !!r.lenient_pass : !!r.pass,
           task_id: taskId, profile: r.profile && r.profile !== "default" ? r.profile : "default", run_created: run.created,
           run_id: run.id, run_name: run.name,
           level: r.level || t.level || 0, category: r.category || t.category || "other",
@@ -168,7 +172,7 @@
 
   function stats(rows) {
     const s = { attempted: 0, passed: 0, errors: 0, skipped: 0, capHits: 0, secs: [], tok: 0, genSec: 0, tokCount: 0,
-      byCat: {}, byLevel: {}, sources: new Set() };
+      byCat: {}, byLevel: {}, sources: new Set(), lenOk: 0, fmtOk: 0 };
     for (const r of rows) {
       if (r.skipped) { s.skipped++; continue; }
       // Errors (rate limits, timeouts, requests never sent) are not answers:
@@ -176,6 +180,7 @@
       if (r.error) { s.errors++; continue; }
       s.attempted++;
       if (r.pass) s.passed++;
+      if (r.has_lenient && r.lenient_pass) { s.lenOk++; if (r.strict_pass) s.fmtOk++; }
       if (/token cap/.test(r.reason || "")) s.capHits++;
       const c = (s.byCat[r.category] = s.byCat[r.category] || { p: 0, n: 0 });
       const l = (s.byLevel[r.level] = s.byLevel[r.level] || { p: 0, n: 0 });
@@ -190,6 +195,7 @@
       }
     }
     s.acc = s.attempted ? s.passed / s.attempted : null;
+    s.format = s.lenOk ? s.fmtOk / s.lenOk : null; // right answers that also followed the format exactly
     s.ci = wilson(s.passed, s.attempted);
     s.avgSec = s.secs.length ? s.secs.reduce((a, b) => a + b, 0) / s.secs.length : null;
     s.medSec = median(s.secs);
@@ -382,6 +388,16 @@
     const cm = h("div", { class: "filter-group" },
       chip("Common tasks only", f.common, () => { f.common = !f.common; rerender(); }, false,
         "Score every configuration on the same tasks: only tasks that all of them ran"));
+    const anyLenient = MODEL.results.some((r) => r.has_lenient);
+    const allLenient = MODEL.results.every((r) => r.has_lenient || r.skipped || r.error);
+    const setScoring = (v) => { f.scoring = v; store.set("scoring", v); MODEL = null; rerender(); };
+    const sc = h("div", { class: "filter-group" }, h("span", { class: "filter-label" }, "Scoring"),
+      chip("strict", f.scoring !== "lenient", () => setScoring("strict"), false, "Exact format required, as the task asks"),
+      chip("lenient", f.scoring === "lenient", () => setScoring("lenient"), !anyLenient,
+        anyLenient ? (allLenient ? "Forgive format slips such as **44**, \"The answer is 44\" or JSON inside a sentence"
+          : "Forgive format slips. Older runs have no lenient scores; their answers are counted strictly.")
+          : "These runs were made before lenient scoring existed"),
+      f.scoring === "lenient" && anyLenient && !allLenient ? h("span", { class: "muted small" }, "older runs counted strictly") : null);
     let pf = null;
     if (MODEL.profiles.length > 1) {
       const setProfile = (p) => {
@@ -394,7 +410,7 @@
         chip("All, side by side", f.profile === "__all", () => setProfile("__all"), false,
           "Every profile, with a separate row per model and profile. Pass rates of different task sets are not comparable."));
     }
-    box.append(...[pf, lv, md, vr, ct, cm].filter(Boolean));
+    box.append(...[pf, sc, lv, md, vr, ct, cm].filter(Boolean));
   }
   function rerender() { renderDashboard(); }
 
@@ -433,6 +449,8 @@
     { key: "tps", label: "Tok/s", num: true, sort: (c) => c.stats.tps ?? -1 },
     { key: "err", label: "Errors", num: true, sort: (c) => c.stats.errors, title: "Requests that failed (rate limit, timeout, not sent). Not counted in the pass rate." },
     { key: "cap", label: "Cap hits", num: true, sort: (c) => c.stats.capHits },
+    { key: "fmt", label: "Format", num: true, sort: (c) => c.stats.format ?? -1,
+      title: "Of the answers that were right once format slips are forgiven, the share that also followed the requested format exactly. Runs made before lenient scoring show –." },
   ];
   function levelSpan(ls) {
     if (!ls.length) return "–";
@@ -499,6 +517,8 @@
           num(s.tps, 1) + (s.sources.has("wall") ? "*" : "")),
         h("td", { class: "num" + (s.errors ? " bad" : "") }, s.errors),
         h("td", { class: "num" + (s.capHits ? " bad" : "") }, s.capHits),
+        h("td", { class: "num" + (s.format != null && s.format < 0.8 ? " bad" : ""),
+          title: s.format != null ? `${s.fmtOk} of ${s.lenOk} right answers followed the format exactly` : "no lenient scores in these runs" }, s.format != null ? pct(s.format) : "–"),
       );
       body.append(tr);
     }
