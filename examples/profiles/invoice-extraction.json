@@ -1,0 +1,532 @@
+{
+  "format": "llm-bench-tasks",
+  "version": 1,
+  "profile": {
+    "id": "invoices",
+    "name": "Invoice extraction",
+    "description": "Pull invoice numbers, vendors, amounts, dates and line items out of invoice emails, tables and payment reminders, as plain values or JSON.",
+    "system_prompt": "You extract data from business documents. Reply with exactly what is asked and nothing else."
+  },
+  "categories": [
+    {
+      "id": "ids",
+      "label": "Identifiers",
+      "description": "Invoice numbers and vendor names."
+    },
+    {
+      "id": "amounts",
+      "label": "Amounts",
+      "description": "Totals, including next to distracting numbers."
+    },
+    {
+      "id": "dates",
+      "label": "Dates",
+      "description": "Due dates in ISO format from other date formats."
+    },
+    {
+      "id": "json",
+      "label": "Structured output",
+      "description": "The invoice as JSON, checked by values or schema."
+    },
+    {
+      "id": "reasoning",
+      "label": "Calculation",
+      "description": "Amounts and dates the document doesn't state directly."
+    }
+  ],
+  "levels": [
+    {
+      "level": 1,
+      "name": "Read",
+      "description": "Copy an identifier."
+    },
+    {
+      "level": 2,
+      "name": "Amounts",
+      "description": "Find the total."
+    },
+    {
+      "level": 3,
+      "name": "Normalise",
+      "description": "Dates and distractors."
+    },
+    {
+      "level": 4,
+      "name": "Structure",
+      "description": "JSON output."
+    },
+    {
+      "level": 5,
+      "name": "Compute",
+      "description": "Arithmetic on the document."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "inv-l1-number-1",
+      "level": 1,
+      "category": "ids",
+      "prompt": "Hi Blue Harbor Cafe team,\n\nPlease find attached our invoice NW-20418 dated March 2, 2026. The amount due is €557.04 (EUR), payable by April 1, 2026.\n\nKind regards,\nMaria Lopez\nNorthwind Traders\n\nWhat is the invoice number? Reply with only the invoice number.",
+      "check": {
+        "type": "equals",
+        "expected": "NW-20418"
+      },
+      "gold": "NW-20418",
+      "example": {
+        "prompt": "Hi Pine Ridge School team,\n\nPlease find attached our invoice HLE-3307 dated January 20, 2026. The amount due is $1,947.86 (USD), payable by February 19, 2026.\n\nKind regards,\nSam Ortiz\nHarbor Lights Electrical\n\nWhat is the invoice number? Reply with only the invoice number.",
+        "answer": "HLE-3307"
+      }
+    },
+    {
+      "id": "inv-l1-number-2",
+      "level": 1,
+      "category": "ids",
+      "prompt": "GREENFIELD OFFICE SUPPLY\nINVOICE\nInvoice No: GOS-7731        Date: 15/04/2026\nBill to: Lumen Design Studio\n\nItem                                 Qty       Unit      Amount\nErgonomic chair                        2    289.000      578.00\nDesk lamp                              6     34.500      207.00\nA4 paper (box)                        10     27.800      278.00\n\nSubtotal: 1,063.00 USD\nVAT 8%: 85.04 USD\nTOTAL DUE: 1,148.04 USD\nPayment terms: net 14 days from the invoice date (dates are day/month/year).\n\nWhat is the invoice number? Reply with only the invoice number.",
+      "check": {
+        "type": "equals",
+        "expected": "GOS-7731"
+      },
+      "gold": "GOS-7731",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nWhat is the invoice number? Reply with only the invoice number.",
+        "answer": "HLE-3307"
+      }
+    },
+    {
+      "id": "inv-l1-number-3",
+      "level": 1,
+      "category": "ids",
+      "prompt": "Hi Orbit Analytics team,\n\nPlease find attached our invoice KCH-2026-0912 dated September 12, 2026. The amount due is £277.34 (GBP), payable by October 3, 2026.\n\nKind regards,\nPriya Shah\nKestrel Cloud Hosting\n\nWhat is the invoice number? Reply with only the invoice number.",
+      "check": {
+        "type": "equals",
+        "expected": "KCH-2026-0912"
+      },
+      "gold": "KCH-2026-0912",
+      "example": {
+        "prompt": "Hi Pine Ridge School team,\n\nPlease find attached our invoice HLE-3307 dated January 20, 2026. The amount due is $1,947.86 (USD), payable by February 19, 2026.\n\nKind regards,\nSam Ortiz\nHarbor Lights Electrical\n\nWhat is the invoice number? Reply with only the invoice number.",
+        "answer": "HLE-3307"
+      }
+    },
+    {
+      "id": "inv-l1-vendor-1",
+      "level": 1,
+      "category": "ids",
+      "prompt": "ATLAS FREIGHT LINES\nINVOICE\nInvoice No: AFL-55102        Date: 30/06/2026\nBill to: Riverbend Foods\n\nItem                                 Qty       Unit      Amount\nPallet transport Chicago-Denver       12    145.000     1740.00\nLiftgate service                       2     75.000      150.00\nFuel surcharge                         1     96.300       96.30\n\nSubtotal: 1,986.30 USD\nVAT 0%: 0.00 USD\nTOTAL DUE: 1,986.30 USD\nPayment terms: net 45 days from the invoice date (dates are day/month/year).\n\nWhich company issued this invoice? Reply with only the company name.",
+      "check": {
+        "type": "one_of",
+        "one_of": [
+          "Atlas Freight Lines",
+          "Atlas Freight Lines Ltd",
+          "Atlas Freight Lines Inc"
+        ]
+      },
+      "gold": "Atlas Freight Lines",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nWhich company issued this invoice? Reply with only the company name.",
+        "answer": "Harbor Lights Electrical"
+      }
+    },
+    {
+      "id": "inv-l1-vendor-2",
+      "level": 1,
+      "category": "ids",
+      "prompt": "Hi Maple Street Books team,\n\nPlease find attached our invoice SPC-0448 dated November 3, 2026. The amount due is €2,192.43 (EUR), payable by November 13, 2026.\n\nKind regards,\nLea Martin\nSolaris Print Co\n\nWhich company issued this invoice? Reply with only the company name.",
+      "check": {
+        "type": "one_of",
+        "one_of": [
+          "Solaris Print Co",
+          "Solaris Print Co Ltd",
+          "Solaris Print Co Inc"
+        ]
+      },
+      "gold": "Solaris Print Co",
+      "example": {
+        "prompt": "Hi Pine Ridge School team,\n\nPlease find attached our invoice HLE-3307 dated January 20, 2026. The amount due is $1,947.86 (USD), payable by February 19, 2026.\n\nKind regards,\nSam Ortiz\nHarbor Lights Electrical\n\nWhich company issued this invoice? Reply with only the company name.",
+        "answer": "Harbor Lights Electrical"
+      }
+    },
+    {
+      "id": "inv-l2-total-1",
+      "level": 2,
+      "category": "amounts",
+      "prompt": "Hi Blue Harbor Cafe team,\n\nPlease find attached our invoice NW-20418 dated March 2, 2026. The amount due is €557.04 (EUR), payable by April 1, 2026.\n\nKind regards,\nMaria Lopez\nNorthwind Traders\n\nWhat is the total amount due? Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "557.04",
+        "tolerance": 0.005
+      },
+      "gold": "557.04",
+      "example": {
+        "prompt": "Hi Pine Ridge School team,\n\nPlease find attached our invoice HLE-3307 dated January 20, 2026. The amount due is $1,947.86 (USD), payable by February 19, 2026.\n\nKind regards,\nSam Ortiz\nHarbor Lights Electrical\n\nWhat is the total amount due? Reply with only the number.",
+        "answer": "1947.86"
+      }
+    },
+    {
+      "id": "inv-l2-total-2",
+      "level": 2,
+      "category": "amounts",
+      "prompt": "GREENFIELD OFFICE SUPPLY\nINVOICE\nInvoice No: GOS-7731        Date: 15/04/2026\nBill to: Lumen Design Studio\n\nItem                                 Qty       Unit      Amount\nErgonomic chair                        2    289.000      578.00\nDesk lamp                              6     34.500      207.00\nA4 paper (box)                        10     27.800      278.00\n\nSubtotal: 1,063.00 USD\nVAT 8%: 85.04 USD\nTOTAL DUE: 1,148.04 USD\nPayment terms: net 14 days from the invoice date (dates are day/month/year).\n\nWhat is the total amount due? Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "1148.04",
+        "tolerance": 0.005
+      },
+      "gold": "1148.04",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nWhat is the total amount due? Reply with only the number.",
+        "answer": "1947.86"
+      }
+    },
+    {
+      "id": "inv-l2-total-3",
+      "level": 2,
+      "category": "amounts",
+      "prompt": "SOLARIS PRINT CO\nINVOICE\nInvoice No: SPC-0448        Date: 03/11/2026\nBill to: Maple Street Books\n\nItem                                 Qty       Unit      Amount\nHardcover print run                  500      3.850     1925.00\nProof copies                           5     12.000       60.00\nShipping to store                      1     64.000       64.00\n\nSubtotal: 2,049.00 EUR\nVAT 7%: 143.43 EUR\nTOTAL DUE: 2,192.43 EUR\nPayment terms: net 10 days from the invoice date (dates are day/month/year).\n\nWhat is the total amount due? Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "2192.43",
+        "tolerance": 0.005
+      },
+      "gold": "2192.43",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nWhat is the total amount due? Reply with only the number.",
+        "answer": "1947.86"
+      }
+    },
+    {
+      "id": "inv-l3-due-1",
+      "level": 3,
+      "category": "dates",
+      "prompt": "Hi Blue Harbor Cafe team,\n\nPlease find attached our invoice NW-20418 dated March 2, 2026. The amount due is €557.04 (EUR), payable by April 1, 2026.\n\nKind regards,\nMaria Lopez\nNorthwind Traders\n\nOn what date is payment due? Reply with only the date as YYYY-MM-DD.",
+      "check": {
+        "type": "equals",
+        "expected": "2026-04-01"
+      },
+      "gold": "2026-04-01",
+      "example": {
+        "prompt": "Hi Pine Ridge School team,\n\nPlease find attached our invoice HLE-3307 dated January 20, 2026. The amount due is $1,947.86 (USD), payable by February 19, 2026.\n\nKind regards,\nSam Ortiz\nHarbor Lights Electrical\n\nOn what date is payment due? Reply with only the date as YYYY-MM-DD.",
+        "answer": "2026-02-19"
+      }
+    },
+    {
+      "id": "inv-l3-due-2",
+      "level": 3,
+      "category": "dates",
+      "prompt": "From: accounts@kestrel.example\nSubject: Fwd: payment reminder\n\n> Our records show that invoice #KCH-2026-0912 from Kestrel Cloud Hosting is still open.\n> Your previous balance of 88.40 GBP was settled on 2026-08-28, thank you.\n> The outstanding amount on this invoice is 277.34 GBP, due 03.10.2026.\n> Please quote the invoice number with your payment.\n\nOn what date is payment due? Reply with only the date as YYYY-MM-DD.",
+      "check": {
+        "type": "equals",
+        "expected": "2026-10-03"
+      },
+      "gold": "2026-10-03",
+      "example": {
+        "prompt": "From: accounts@harbor.example\nSubject: Fwd: payment reminder\n\n> Our records show that invoice #HLE-3307 from Harbor Lights Electrical is still open.\n> Your previous balance of 200.00 USD was settled on 2026-01-05, thank you.\n> The outstanding amount on this invoice is 1,947.86 USD, due 19.02.2026.\n> Please quote the invoice number with your payment.\n\nOn what date is payment due? Reply with only the date as YYYY-MM-DD.",
+        "answer": "2026-02-19"
+      }
+    },
+    {
+      "id": "inv-l3-due-3",
+      "level": 3,
+      "category": "dates",
+      "prompt": "Hi Riverbend Foods team,\n\nPlease find attached our invoice AFL-55102 dated June 30, 2026. The amount due is $1,986.30 (USD), payable by August 14, 2026.\n\nKind regards,\nJonas Weber\nAtlas Freight Lines\n\nOn what date is payment due? Reply with only the date as YYYY-MM-DD.",
+      "check": {
+        "type": "equals",
+        "expected": "2026-08-14"
+      },
+      "gold": "2026-08-14",
+      "example": {
+        "prompt": "Hi Pine Ridge School team,\n\nPlease find attached our invoice HLE-3307 dated January 20, 2026. The amount due is $1,947.86 (USD), payable by February 19, 2026.\n\nKind regards,\nSam Ortiz\nHarbor Lights Electrical\n\nOn what date is payment due? Reply with only the date as YYYY-MM-DD.",
+        "answer": "2026-02-19"
+      }
+    },
+    {
+      "id": "inv-l3-outstanding-1",
+      "level": 3,
+      "category": "amounts",
+      "prompt": "From: accounts@greenfield.example\nSubject: Fwd: payment reminder\n\n> Our records show that invoice #GOS-7731 from Greenfield Office Supply is still open.\n> Your previous balance of 1,250.00 USD was settled on 2026-03-30, thank you.\n> The outstanding amount on this invoice is 1,148.04 USD, due 29.04.2026.\n> Please quote the invoice number with your payment.\n\nWhat is the total amount due? Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "1148.04",
+        "tolerance": 0.005
+      },
+      "gold": "1148.04",
+      "example": {
+        "prompt": "From: accounts@harbor.example\nSubject: Fwd: payment reminder\n\n> Our records show that invoice #HLE-3307 from Harbor Lights Electrical is still open.\n> Your previous balance of 200.00 USD was settled on 2026-01-05, thank you.\n> The outstanding amount on this invoice is 1,947.86 USD, due 19.02.2026.\n> Please quote the invoice number with your payment.\n\nWhat is the total amount due? Reply with only the number.",
+        "answer": "1947.86"
+      }
+    },
+    {
+      "id": "inv-l3-outstanding-2",
+      "level": 3,
+      "category": "amounts",
+      "prompt": "From: accounts@solaris.example\nSubject: Fwd: payment reminder\n\n> Our records show that invoice #SPC-0448 from Solaris Print Co is still open.\n> Your previous balance of 540.00 EUR was settled on 2026-10-20, thank you.\n> The outstanding amount on this invoice is 2,192.43 EUR, due 13.11.2026.\n> Please quote the invoice number with your payment.\n\nWhat is the total amount due? Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "2192.43",
+        "tolerance": 0.005
+      },
+      "gold": "2192.43",
+      "example": {
+        "prompt": "From: accounts@harbor.example\nSubject: Fwd: payment reminder\n\n> Our records show that invoice #HLE-3307 from Harbor Lights Electrical is still open.\n> Your previous balance of 200.00 USD was settled on 2026-01-05, thank you.\n> The outstanding amount on this invoice is 1,947.86 USD, due 19.02.2026.\n> Please quote the invoice number with your payment.\n\nWhat is the total amount due? Reply with only the number.",
+        "answer": "1947.86"
+      }
+    },
+    {
+      "id": "inv-l4-json-1",
+      "level": 4,
+      "category": "json",
+      "prompt": "NORTHWIND TRADERS\nINVOICE\nInvoice No: NW-20418        Date: 02/03/2026\nBill to: Blue Harbor Cafe\n\nItem                                 Qty       Unit      Amount\nCoffee beans 5kg                       4     62.500      250.00\nPaper cups (1000)                      3     41.200      123.60\nOat milk 12x1L                         5     18.900       94.50\n\nSubtotal: 468.10 EUR\nVAT 19%: 88.94 EUR\nTOTAL DUE: 557.04 EUR\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nExtract the invoice as a JSON object with the keys \"invoice_number\" (string), \"vendor\" (string), \"total\" (number) and \"currency\" (three-letter code). Reply with only the JSON.",
+      "check": {
+        "type": "json_keys",
+        "keys": [
+          "invoice_number",
+          "vendor",
+          "total",
+          "currency"
+        ],
+        "values": {
+          "invoice_number": "NW-20418",
+          "vendor": "Northwind Traders",
+          "total": "557.04",
+          "currency": "EUR"
+        }
+      },
+      "gold": "{\"invoice_number\": \"NW-20418\", \"vendor\": \"Northwind Traders\", \"total\": 557.04, \"currency\": \"EUR\"}",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nExtract the invoice as a JSON object with the keys \"invoice_number\" (string), \"vendor\" (string), \"total\" (number) and \"currency\" (three-letter code). Reply with only the JSON.",
+        "answer": "{\"invoice_number\": \"HLE-3307\", \"vendor\": \"Harbor Lights Electrical\", \"total\": 1947.86, \"currency\": \"USD\"}"
+      }
+    },
+    {
+      "id": "inv-l4-json-2",
+      "level": 4,
+      "category": "json",
+      "prompt": "Hi Orbit Analytics team,\n\nPlease find attached our invoice KCH-2026-0912 dated September 12, 2026. The amount due is £277.34 (GBP), payable by October 3, 2026.\n\nKind regards,\nPriya Shah\nKestrel Cloud Hosting\n\nExtract the invoice as a JSON object with the keys \"invoice_number\" (string), \"vendor\" (string), \"total\" (number) and \"currency\" (three-letter code). Reply with only the JSON.",
+      "check": {
+        "type": "json_keys",
+        "keys": [
+          "invoice_number",
+          "vendor",
+          "total",
+          "currency"
+        ],
+        "values": {
+          "invoice_number": "KCH-2026-0912",
+          "vendor": "Kestrel Cloud Hosting",
+          "total": "277.34",
+          "currency": "GBP"
+        }
+      },
+      "gold": "{\"invoice_number\": \"KCH-2026-0912\", \"vendor\": \"Kestrel Cloud Hosting\", \"total\": 277.34, \"currency\": \"GBP\"}",
+      "example": {
+        "prompt": "Hi Pine Ridge School team,\n\nPlease find attached our invoice HLE-3307 dated January 20, 2026. The amount due is $1,947.86 (USD), payable by February 19, 2026.\n\nKind regards,\nSam Ortiz\nHarbor Lights Electrical\n\nExtract the invoice as a JSON object with the keys \"invoice_number\" (string), \"vendor\" (string), \"total\" (number) and \"currency\" (three-letter code). Reply with only the JSON.",
+        "answer": "{\"invoice_number\": \"HLE-3307\", \"vendor\": \"Harbor Lights Electrical\", \"total\": 1947.86, \"currency\": \"USD\"}"
+      }
+    },
+    {
+      "id": "inv-l4-json-3",
+      "level": 4,
+      "category": "json",
+      "prompt": "ATLAS FREIGHT LINES\nINVOICE\nInvoice No: AFL-55102        Date: 30/06/2026\nBill to: Riverbend Foods\n\nItem                                 Qty       Unit      Amount\nPallet transport Chicago-Denver       12    145.000     1740.00\nLiftgate service                       2     75.000      150.00\nFuel surcharge                         1     96.300       96.30\n\nSubtotal: 1,986.30 USD\nVAT 0%: 0.00 USD\nTOTAL DUE: 1,986.30 USD\nPayment terms: net 45 days from the invoice date (dates are day/month/year).\n\nExtract the invoice as a JSON object with the keys \"invoice_number\" (string), \"vendor\" (string), \"total\" (number) and \"currency\" (three-letter code). Reply with only the JSON.",
+      "check": {
+        "type": "json_keys",
+        "keys": [
+          "invoice_number",
+          "vendor",
+          "total",
+          "currency"
+        ],
+        "values": {
+          "invoice_number": "AFL-55102",
+          "vendor": "Atlas Freight Lines",
+          "total": "1986.3",
+          "currency": "USD"
+        }
+      },
+      "gold": "{\"invoice_number\": \"AFL-55102\", \"vendor\": \"Atlas Freight Lines\", \"total\": 1986.3, \"currency\": \"USD\"}",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nExtract the invoice as a JSON object with the keys \"invoice_number\" (string), \"vendor\" (string), \"total\" (number) and \"currency\" (three-letter code). Reply with only the JSON.",
+        "answer": "{\"invoice_number\": \"HLE-3307\", \"vendor\": \"Harbor Lights Electrical\", \"total\": 1947.86, \"currency\": \"USD\"}"
+      }
+    },
+    {
+      "id": "inv-l4-items-1",
+      "level": 4,
+      "category": "json",
+      "prompt": "GREENFIELD OFFICE SUPPLY\nINVOICE\nInvoice No: GOS-7731        Date: 15/04/2026\nBill to: Lumen Design Studio\n\nItem                                 Qty       Unit      Amount\nErgonomic chair                        2    289.000      578.00\nDesk lamp                              6     34.500      207.00\nA4 paper (box)                        10     27.800      278.00\n\nSubtotal: 1,063.00 USD\nVAT 8%: 85.04 USD\nTOTAL DUE: 1,148.04 USD\nPayment terms: net 14 days from the invoice date (dates are day/month/year).\n\nExtract the line items as a JSON object {\"items\": [{\"name\": string, \"quantity\": integer}]} with one entry per invoice line. Reply with only the JSON.",
+      "check": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "quantity"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "quantity": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "gold": "{\"items\": [{\"name\": \"Ergonomic chair\", \"quantity\": 2}, {\"name\": \"Desk lamp\", \"quantity\": 6}, {\"name\": \"A4 paper (box)\", \"quantity\": 10}]}",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nExtract the line items as a JSON object {\"items\": [{\"name\": string, \"quantity\": integer}]} with one entry per invoice line. Reply with only the JSON.",
+        "answer": "{\"items\": [{\"name\": \"LED panel\", \"quantity\": 24}, {\"name\": \"Installation hours\", \"quantity\": 16}]}"
+      }
+    },
+    {
+      "id": "inv-l4-items-2",
+      "level": 4,
+      "category": "json",
+      "prompt": "SOLARIS PRINT CO\nINVOICE\nInvoice No: SPC-0448        Date: 03/11/2026\nBill to: Maple Street Books\n\nItem                                 Qty       Unit      Amount\nHardcover print run                  500      3.850     1925.00\nProof copies                           5     12.000       60.00\nShipping to store                      1     64.000       64.00\n\nSubtotal: 2,049.00 EUR\nVAT 7%: 143.43 EUR\nTOTAL DUE: 2,192.43 EUR\nPayment terms: net 10 days from the invoice date (dates are day/month/year).\n\nExtract the line items as a JSON object {\"items\": [{\"name\": string, \"quantity\": integer}]} with one entry per invoice line. Reply with only the JSON.",
+      "check": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "quantity"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "quantity": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "gold": "{\"items\": [{\"name\": \"Hardcover print run\", \"quantity\": 500}, {\"name\": \"Proof copies\", \"quantity\": 5}, {\"name\": \"Shipping to store\", \"quantity\": 1}]}",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nExtract the line items as a JSON object {\"items\": [{\"name\": string, \"quantity\": integer}]} with one entry per invoice line. Reply with only the JSON.",
+        "answer": "{\"items\": [{\"name\": \"LED panel\", \"quantity\": 24}, {\"name\": \"Installation hours\", \"quantity\": 16}]}"
+      }
+    },
+    {
+      "id": "inv-l5-vat-1",
+      "level": 5,
+      "category": "reasoning",
+      "prompt": "NORTHWIND TRADERS\nINVOICE\nInvoice No: NW-20418        Date: 02/03/2026\nBill to: Blue Harbor Cafe\n\nItem                                 Qty       Unit      Amount\nCoffee beans 5kg                       4     62.500      250.00\nPaper cups (1000)                      3     41.200      123.60\nOat milk 12x1L                         5     18.900       94.50\n\nSubtotal: 468.10 EUR\nVAT rate: 19%\nTOTAL DUE: 557.04 EUR\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nHow much VAT is charged on this invoice, in the invoice's currency? Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "88.94",
+        "tolerance": 0.01
+      },
+      "gold": "88.94",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT rate: 6%\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nHow much VAT is charged on this invoice, in the invoice's currency? Reply with only the number.",
+        "answer": "110.26"
+      }
+    },
+    {
+      "id": "inv-l5-vat-2",
+      "level": 5,
+      "category": "reasoning",
+      "prompt": "KESTREL CLOUD HOSTING\nINVOICE\nInvoice No: KCH-2026-0912        Date: 12/09/2026\nBill to: Orbit Analytics\n\nItem                                 Qty       Unit      Amount\nVM hours (m5.large)                  720      0.096       69.12\nBlock storage 500 GB                   1     42.000       42.00\nSupport plan                           1    120.000      120.00\n\nSubtotal: 231.12 GBP\nVAT rate: 20%\nTOTAL DUE: 277.34 GBP\nPayment terms: net 21 days from the invoice date (dates are day/month/year).\n\nHow much VAT is charged on this invoice, in the invoice's currency? Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "46.22",
+        "tolerance": 0.01
+      },
+      "gold": "46.22",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT rate: 6%\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nHow much VAT is charged on this invoice, in the invoice's currency? Reply with only the number.",
+        "answer": "110.26"
+      }
+    },
+    {
+      "id": "inv-l5-total-1",
+      "level": 5,
+      "category": "reasoning",
+      "prompt": "GREENFIELD OFFICE SUPPLY\nINVOICE\nInvoice No: GOS-7731        Date: 15/04/2026\nBill to: Lumen Design Studio\n\nItem                                 Qty       Unit      Amount\nErgonomic chair                        2    289.000      578.00\nDesk lamp                              6     34.500      207.00\nA4 paper (box)                        10     27.800      278.00\n\nSubtotal: 1,063.00 USD\nVAT 8%: 85.04 USD\nPayment terms: net 14 days from the invoice date (dates are day/month/year).\n\nThe total line of this invoice is missing. Compute the total amount due, including VAT, rounded to two decimals. Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "1148.04",
+        "tolerance": 0.01
+      },
+      "gold": "1148.04",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nThe total line of this invoice is missing. Compute the total amount due, including VAT, rounded to two decimals. Reply with only the number.",
+        "answer": "1947.86"
+      }
+    },
+    {
+      "id": "inv-l5-total-2",
+      "level": 5,
+      "category": "reasoning",
+      "prompt": "SOLARIS PRINT CO\nINVOICE\nInvoice No: SPC-0448        Date: 03/11/2026\nBill to: Maple Street Books\n\nItem                                 Qty       Unit      Amount\nHardcover print run                  500      3.850     1925.00\nProof copies                           5     12.000       60.00\nShipping to store                      1     64.000       64.00\n\nSubtotal: 2,049.00 EUR\nVAT 7%: 143.43 EUR\nPayment terms: net 10 days from the invoice date (dates are day/month/year).\n\nThe total line of this invoice is missing. Compute the total amount due, including VAT, rounded to two decimals. Reply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "2192.43",
+        "tolerance": 0.01
+      },
+      "gold": "2192.43",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nThe total line of this invoice is missing. Compute the total amount due, including VAT, rounded to two decimals. Reply with only the number.",
+        "answer": "1947.86"
+      }
+    },
+    {
+      "id": "inv-l5-netdue-1",
+      "level": 5,
+      "category": "reasoning",
+      "prompt": "ATLAS FREIGHT LINES\nINVOICE\nInvoice No: AFL-55102        Date: 30/06/2026\nBill to: Riverbend Foods\n\nItem                                 Qty       Unit      Amount\nPallet transport Chicago-Denver       12    145.000     1740.00\nLiftgate service                       2     75.000      150.00\nFuel surcharge                         1     96.300       96.30\n\nSubtotal: 1,986.30 USD\nVAT 0%: 0.00 USD\nTOTAL DUE: 1,986.30 USD\nPayment terms: net 45 days from the invoice date (dates are day/month/year).\n\nPayment is due net 45 days from the invoice date. On what date is payment due? Reply with only the date as YYYY-MM-DD.",
+      "check": {
+        "type": "equals",
+        "expected": "2026-08-14"
+      },
+      "gold": "2026-08-14",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nPayment is due net 30 days from the invoice date. On what date is payment due? Reply with only the date as YYYY-MM-DD.",
+        "answer": "2026-02-19"
+      }
+    },
+    {
+      "id": "inv-l5-netdue-2",
+      "level": 5,
+      "category": "reasoning",
+      "prompt": "SOLARIS PRINT CO\nINVOICE\nInvoice No: SPC-0448        Date: 03/11/2026\nBill to: Maple Street Books\n\nItem                                 Qty       Unit      Amount\nHardcover print run                  500      3.850     1925.00\nProof copies                           5     12.000       60.00\nShipping to store                      1     64.000       64.00\n\nSubtotal: 2,049.00 EUR\nVAT 7%: 143.43 EUR\nTOTAL DUE: 2,192.43 EUR\nPayment terms: net 10 days from the invoice date (dates are day/month/year).\n\nPayment is due net 10 days from the invoice date. On what date is payment due? Reply with only the date as YYYY-MM-DD.",
+      "check": {
+        "type": "equals",
+        "expected": "2026-11-13"
+      },
+      "gold": "2026-11-13",
+      "example": {
+        "prompt": "HARBOR LIGHTS ELECTRICAL\nINVOICE\nInvoice No: HLE-3307        Date: 20/01/2026\nBill to: Pine Ridge School\n\nItem                                 Qty       Unit      Amount\nLED panel                             24     39.900      957.60\nInstallation hours                    16     55.000      880.00\n\nSubtotal: 1,837.60 USD\nVAT 6%: 110.26 USD\nTOTAL DUE: 1,947.86 USD\nPayment terms: net 30 days from the invoice date (dates are day/month/year).\n\nPayment is due net 30 days from the invoice date. On what date is payment due? Reply with only the date as YYYY-MM-DD.",
+        "answer": "2026-02-19"
+      }
+    }
+  ]
+}

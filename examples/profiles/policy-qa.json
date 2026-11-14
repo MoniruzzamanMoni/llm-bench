@@ -1,0 +1,333 @@
+{
+  "format": "llm-bench-tasks",
+  "version": 1,
+  "profile": {
+    "id": "policy",
+    "name": "Travel policy Q&A",
+    "description": "Answer employees' questions about a travel and expense policy that is given in full: look up rules, apply them, combine them and compute reimbursable amounts.",
+    "system_prompt": "You answer questions about the company policy that is quoted in the message. Use only that policy. Reply with exactly what is asked."
+  },
+  "categories": [
+    {
+      "id": "lookup",
+      "label": "Look-up",
+      "description": "Find one value or rule."
+    },
+    {
+      "id": "rules",
+      "label": "Apply rules",
+      "description": "Decide yes or no from one or two rules."
+    },
+    {
+      "id": "calculation",
+      "label": "Calculation",
+      "description": "Compute reimbursable amounts."
+    }
+  ],
+  "levels": [
+    {
+      "level": 1,
+      "name": "Look up",
+      "description": "One value from the policy."
+    },
+    {
+      "level": 2,
+      "name": "Apply",
+      "description": "One rule."
+    },
+    {
+      "level": 3,
+      "name": "Combine",
+      "description": "Two rules at once."
+    },
+    {
+      "level": 4,
+      "name": "Compute",
+      "description": "An amount from one rule."
+    },
+    {
+      "level": 5,
+      "name": "Multi-step",
+      "description": "Several rules and arithmetic."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "pol-l1-hotel",
+      "level": 1,
+      "category": "lookup",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: What is the maximum hotel rate per night in a high-cost city, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "260"
+      },
+      "gold": "260",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: What is the maximum hotel rate per night in a standard city, in dollars?\nReply with only the number.",
+        "answer": "180"
+      }
+    },
+    {
+      "id": "pol-l1-mileage",
+      "level": 1,
+      "category": "lookup",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: How much is paid per mile for driving a personal car, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "0.60",
+        "tolerance": 0.001
+      },
+      "gold": "0.60",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: What is the daily meal limit for domestic travel, in dollars?\nReply with only the number.",
+        "answer": "50"
+      }
+    },
+    {
+      "id": "pol-l1-alcohol",
+      "level": 1,
+      "category": "lookup",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Is alcohol ever reimbursed?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "no"
+      },
+      "gold": "no",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Are taxis reimbursed?\nAnswer with only yes or no.",
+        "answer": "yes"
+      }
+    },
+    {
+      "id": "pol-l1-receipt",
+      "level": 1,
+      "category": "lookup",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Above what amount, in dollars, is a receipt required?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "25"
+      },
+      "gold": "25",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: How many nights can a stay last before a director must approve it?\nReply with only the number.",
+        "answer": "7"
+      }
+    },
+    {
+      "id": "pol-l2-meal",
+      "level": 2,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Lena spent $68 on meals during one full day of a trip to Berlin (international travel). Is the full $68 within the meal limit?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "yes"
+      },
+      "gold": "yes",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: One full day of a domestic trip had $65 of meals. Is that within the meal limit?\nAnswer with only yes or no.",
+        "answer": "no"
+      }
+    },
+    {
+      "id": "pol-l2-hotel",
+      "level": 2,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Omar booked a hotel in Chicago, a standard city, for $210 per night. Is that within the hotel limit?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "no"
+      },
+      "gold": "no",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A hotel in Tokyo costs $250 per night. Is that within the hotel limit?\nAnswer with only yes or no.",
+        "answer": "yes"
+      }
+    },
+    {
+      "id": "pol-l2-receipt",
+      "level": 2,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Ana took a $30 taxi and lost the receipt. Can the taxi be reimbursed?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "no"
+      },
+      "gold": "no",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A $20 taxi has no receipt. Can it be reimbursed?\nAnswer with only yes or no.",
+        "answer": "yes"
+      }
+    },
+    {
+      "id": "pol-l2-late",
+      "level": 2,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Ken's trip ended 75 days ago and he is submitting his expenses today. Will they be reimbursed?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "no"
+      },
+      "gold": "no",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Expenses are submitted 30 days after the trip ended. Will they be reimbursed?\nAnswer with only yes or no.",
+        "answer": "yes"
+      }
+    },
+    {
+      "id": "pol-l3-flight",
+      "level": 3,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Mia flies 7 hours to Singapore in premium economy without any special approval. Is that allowed?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "yes"
+      },
+      "gold": "yes",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A 4-hour flight is booked in premium economy without approval. Is that allowed?\nAnswer with only yes or no.",
+        "answer": "no"
+      }
+    },
+    {
+      "id": "pol-l3-business",
+      "level": 3,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Raj's manager approved a business-class seat for a 3-hour flight. Is that enough approval?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "no"
+      },
+      "gold": "no",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A VP approved business class for a 10-hour flight. Is that enough approval?\nAnswer with only yes or no.",
+        "answer": "yes"
+      }
+    },
+    {
+      "id": "pol-l3-long-stay",
+      "level": 3,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Sofia stays 9 nights in London at $240 per night with no written approval. Is the stay fully within policy?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "no"
+      },
+      "gold": "no",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A stay of 5 nights in Zurich at $255 per night has no written approval. Is it within policy?\nAnswer with only yes or no.",
+        "answer": "yes"
+      }
+    },
+    {
+      "id": "pol-l3-rental",
+      "level": 3,
+      "category": "rules",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Ben rented a car on his trip and his manager approved it the day after he returned. Is the rental reimbursed?\nAnswer with only yes or no.",
+      "check": {
+        "type": "equals",
+        "expected": "no"
+      },
+      "gold": "no",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A manager approved a car rental a week before the trip. Is the rental reimbursed?\nAnswer with only yes or no.",
+        "answer": "yes"
+      }
+    },
+    {
+      "id": "pol-l4-meals-domestic",
+      "level": 4,
+      "category": "calculation",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A domestic trip leaves on Monday morning and returns on Wednesday evening. What is the most that can be reimbursed for meals in total, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "100",
+        "tolerance": 0.01
+      },
+      "gold": "100",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A domestic trip lasts from Tuesday to Friday. What is the most that can be reimbursed for meals in total, in dollars?\nReply with only the number.",
+        "answer": "150"
+      }
+    },
+    {
+      "id": "pol-l4-meals-intl",
+      "level": 4,
+      "category": "calculation",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: An international trip lasts four calendar days, from departure on day 1 to return on day 4. What is the most that can be reimbursed for meals in total, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "225",
+        "tolerance": 0.01
+      },
+      "gold": "225",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: An international trip lasts two calendar days, departure and return. What is the most that can be reimbursed for meals in total, in dollars?\nReply with only the number.",
+        "answer": "75"
+      }
+    },
+    {
+      "id": "pol-l4-mileage",
+      "level": 4,
+      "category": "calculation",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Eva drove her own car 120 miles for a client visit. How much is reimbursed for the driving, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "72",
+        "tolerance": 0.01
+      },
+      "gold": "72",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Someone drove a personal car 50 miles. How much is reimbursed, in dollars?\nReply with only the number.",
+        "answer": "30"
+      }
+    },
+    {
+      "id": "pol-l5-tokyo",
+      "level": 5,
+      "category": "calculation",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: All receipts were kept and expenses were submitted 10 days after the trip. In Tokyo, Noor paid $300 per night for 2 nights, and spent $80 and $70 on meals on two full days. How much can be reimbursed for hotel and meals together, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "665",
+        "tolerance": 0.01
+      },
+      "gold": "665",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: All receipts were kept. In New York someone paid $200 per night for 3 nights. How much can be reimbursed for the hotel, in dollars?\nReply with only the number.",
+        "answer": "600"
+      }
+    },
+    {
+      "id": "pol-l5-mixed",
+      "level": 5,
+      "category": "calculation",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: All receipts were kept and expenses were submitted on time. On a domestic trip from Monday to Wednesday (Monday departure, Wednesday return), Leo spent $60 on meals each day and stayed 2 nights in a standard city at $150 per night. How much is reimbursed for meals and hotel together, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "400",
+        "tolerance": 0.01
+      },
+      "gold": "400",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: A domestic trip has one full day with $40 of meals and one standard-city night at $170. How much is reimbursed in total, in dollars?\nReply with only the number.",
+        "answer": "210"
+      }
+    },
+    {
+      "id": "pol-l5-late",
+      "level": 5,
+      "category": "calculation",
+      "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Kim spent $500 on a hotel and $90 on meals on a trip that ended 90 days ago, with all receipts, and submits the expenses today. How much is reimbursed, in dollars?\nReply with only the number.",
+      "check": {
+        "type": "numeric",
+        "expected": "0",
+        "tolerance": 0.01
+      },
+      "gold": "0",
+      "example": {
+        "prompt": "ACME TRAVEL AND EXPENSE POLICY (version 3)\n1. Meals: up to $50 per day for domestic travel and $75 per day for international travel. Alcohol is never reimbursed.\n2. Hotels: up to $180 per night in standard cities and $260 per night in high-cost cities (New York, London, Tokyo, Zurich). Stays longer than 7 nights need written approval from a director.\n3. Flights: economy class for flights under 6 hours; premium economy is allowed for flights of 6 hours or more. Business class always requires approval from a vice president (VP).\n4. Ground transport: taxis and ride-shares are reimbursed. Car rentals are reimbursed only when a manager approved them before the trip. Driving a personal car is paid at $0.60 per mile.\n5. Receipts: a receipt is required for every expense over $25. Expenses submitted more than 60 days after the trip ends are not reimbursed.\n6. Travel days: the day of departure and the day of return count as half days, with half the daily meal limit.\n\nQuestion: Expenses of $120 with receipts are submitted 20 days after the trip, all within limits. How much is reimbursed, in dollars?\nReply with only the number.",
+        "answer": "120"
+      }
+    }
+  ]
+}
