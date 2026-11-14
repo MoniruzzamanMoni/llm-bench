@@ -160,8 +160,8 @@ Light and dark themes follow the system; the button in the top bar switches them
 
 The built-in set is `tasks/level-01.json` … `level-10.json`, 10 tasks each, one per category: counting, string
 operations, arithmetic, sorting, logic, JSON output, tool use, extraction, formatting, conversion. `tasks/meta.json`
-holds the category labels and descriptions and optional level names. Each task has a `check` (`equals`, `regex`,
-`words`, `json_keys`), a `gold` answer that must pass that check, and an `example` on a different item for the
+holds the category labels and descriptions and optional level names. Each task has a `check`, a `gold` answer that
+must pass that check, and an `example` on a different item for the
 "with worked example" prompt.
 
 ### Profiles: your own task sets
@@ -197,6 +197,19 @@ before profiles existed count as Default.
 
 Whether `profiles/` belongs in git is up to you: commit it to share task sets, or add it to `.gitignore` to keep
 them local.
+
+### Check types
+
+| Type | Passes when the reply… | Example |
+|---|---|---|
+| `equals` | equals `expected`, ignoring case, surrounding spaces, quotes and a trailing period | `{"type": "equals", "expected": "44"}` |
+| `one_of` | equals one of several answers | `{"type": "one_of", "one_of": ["billing", "payments"]}` |
+| `numeric` | holds exactly one number within `tolerance` of `expected`; `1,250.50`, `$` and units are fine, "44, not 45" fails | `{"type": "numeric", "expected": "1250.5", "tolerance": 0.01}` |
+| `contains` | contains every listed phrase (case-insensitive) | `{"type": "contains", "contains": ["refund", "4417"]}` |
+| `regex` | matches a Go (RE2) pattern | `{"type": "regex", "pattern": "^\\s*apple\\s*$"}` |
+| `words` | has exactly `words` words, optionally including one of `any_word` | `{"type": "words", "words": 7, "any_word": ["rain"]}` |
+| `json_keys` | is a JSON object with `keys`, optionally with fixed `values` | `{"type": "json_keys", "keys": ["x"], "values": {"x": "3"}}` |
+| `json_schema` | is JSON matching `schema`. Supported keywords: `type`, `properties`, `required`, `items`, `enum`, `const`, `additionalProperties`, `minItems`, `maxItems`; any other keyword is rejected when the task is saved | `{"type": "json_schema", "schema": {"type": "object", "required": ["total"]}}` |
 
 ### Managing tasks in the dashboard
 

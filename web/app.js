@@ -1311,7 +1311,9 @@
   const lib = { profile: store.get("libProfile", "default"), data: null, q: "", level: "", cat: "", type: "", flash: null };
   // every task-library call goes through libURL, so it always edits the selected profile
   const libURL = (path) => path + (path.includes("?") ? "&" : "?") + "profile=" + encodeURIComponent(lib.profile);
-  const CHECK_TYPES = { equals: "Exact answer", regex: "Pattern (regex)", words: "Word count", json_keys: "JSON keys" };
+  const CHECK_TYPES = { equals: "Exact answer", one_of: "One of several answers", numeric: "Number (with tolerance)",
+    contains: "Contains all of", regex: "Pattern (regex)", words: "Word count", json_keys: "JSON keys", json_schema: "JSON schema" };
+  const splitLines = (s) => String(s || "").split("\n").map((x) => x.trim()).filter(Boolean);
   const splitList = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 
   async function loadLibrary() {
@@ -1352,6 +1354,10 @@
       case "regex": return "/" + c.pattern + "/";
       case "words": return `${c.words} words` + (c.any_word && c.any_word.length ? ` incl. ${c.any_word.slice(0, 3).join("/")}${c.any_word.length > 3 ? "…" : ""}` : "");
       case "json_keys": return "JSON {" + (c.keys || []).join(", ") + "}";
+      case "one_of": return "∈ " + (c.one_of || []).join(" | ");
+      case "numeric": return "≈ " + c.expected + (c.tolerance ? " ± " + c.tolerance : "");
+      case "contains": return "∋ " + (c.contains || []).join(", ");
+      case "json_schema": return "JSON schema";
       default: return c.type;
     }
   }
@@ -1697,6 +1703,12 @@
       anyWord: inp((src.check.any_word || []).join(", "), { placeholder: "optional: rain, rainy, storm" }),
       keys: inp((src.check.keys || []).join(", "), { placeholder: "x, y" }),
       values: area(Object.entries(src.check.values || {}).map(([k, v]) => `${k} = ${v}`).join("\n"), 3, { class: "mono", placeholder: "optional, one per line: x = 3" }),
+      oneOf: area((src.check.one_of || []).join("\n"), 3, { placeholder: "one accepted answer per line" }),
+      number: inp(src.check.type === "numeric" ? src.check.expected : "", { placeholder: "e.g. 1250.50" }),
+      tolerance: h("input", { type: "number", min: 0, step: "any", value: src.check.tolerance || 0, disabled: ro }),
+      contains: area((src.check.contains || []).join("\n"), 3, { placeholder: "one required phrase per line" }),
+      schema: area(src.check.schema ? JSON.stringify(src.check.schema, null, 2) : "", 6, { class: "mono",
+        placeholder: '{"type": "object", "required": ["total"], "properties": {"total": {"type": "number"}}}' }),
       gold: area(src.gold, 2, { placeholder: "A known-correct answer; it must pass the check" }),
       exPrompt: area(src.example && src.example.prompt, 2, { placeholder: "A different item of the same kind" }),
       exAnswer: inp(src.example && src.example.answer, { placeholder: "Its correct answer" }),
@@ -1708,6 +1720,11 @@
       regex: fieldBox("Pattern (Go regular expression)", f.pattern, "Anchor with ^ and $. Example: ^\\s*apple\\s*,\\s*banana\\s*$"),
       words: h("div", { class: "two-col" }, fieldBox("Exact word count", f.words), fieldBox("Must include one of", f.anyWord, "Comma-separated, case-insensitive")),
       json_keys: h("div", { class: "two-col" }, fieldBox("Required keys", f.keys, "Comma-separated"), fieldBox("Required values", f.values)),
+      one_of: fieldBox("Accepted answers", f.oneOf, "The reply must equal one of these, compared like an exact answer."),
+      numeric: h("div", { class: "two-col" }, fieldBox("Expected number", f.number, "The reply must hold exactly one number. 1,250.50, $ and units are fine."),
+        fieldBox("Tolerance (±)", f.tolerance, "0 = exact")),
+      contains: fieldBox("Required phrases", f.contains, "Every phrase must appear in the reply (case-insensitive)."),
+      json_schema: fieldBox("Schema", f.schema, "Supported: type, properties, required, items, enum, const, additionalProperties, minItems, maxItems."),
     };
     const showCheckFields = () => { for (const [k, el] of Object.entries(checkFields)) el.hidden = k !== f.type.value; };
     showCheckFields();
@@ -1715,6 +1732,10 @@
     function readCheck() {
       const type = f.type.value, c = { type };
       if (type === "equals") c.expected = f.expected.value.trim();
+      if (type === "one_of") c.one_of = splitLines(f.oneOf.value);
+      if (type === "numeric") { c.expected = f.number.value.trim(); const t = Number(f.tolerance.value); if (t > 0) c.tolerance = t; }
+      if (type === "contains") c.contains = splitLines(f.contains.value);
+      if (type === "json_schema") { try { c.schema = JSON.parse(f.schema.value || "null"); } catch (e) { c.schema = f.schema.value; } }
       if (type === "regex") c.pattern = f.pattern.value.trim();
       if (type === "words") { c.words = Number(f.words.value) || 0; const any = splitList(f.anyWord.value); if (any.length) c.any_word = any; }
       if (type === "json_keys") {

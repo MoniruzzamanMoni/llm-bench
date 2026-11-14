@@ -184,14 +184,23 @@ type Example struct {
 //	regex     answer matches Pattern
 //	json_keys answer is a JSON object (code fences tolerated) containing every key in Keys;
 //	          optional Values also requires those keys to hold those values (case-insensitive)
+//	contains  answer contains every string in Contains (case-insensitive)
+//	one_of    answer equals one of OneOf (compared like equals)
+//	numeric   answer holds exactly one number, within Tolerance of Expected; thousands
+//	          separators, currency signs and units around it are ignored
+//	json_schema answer is JSON that matches Schema (a subset of JSON Schema, see checks.go)
 type Check struct {
-	Type     string            `json:"type"`
-	Words    int               `json:"words,omitempty"`
-	Expected string            `json:"expected,omitempty"`
-	Pattern  string            `json:"pattern,omitempty"`
-	Keys     []string          `json:"keys,omitempty"`
-	AnyWord  []string          `json:"any_word,omitempty"`
-	Values   map[string]string `json:"values,omitempty"`
+	Type      string            `json:"type"`
+	Words     int               `json:"words,omitempty"`
+	Expected  string            `json:"expected,omitempty"`
+	Pattern   string            `json:"pattern,omitempty"`
+	Keys      []string          `json:"keys,omitempty"`
+	AnyWord   []string          `json:"any_word,omitempty"`
+	Contains  []string          `json:"contains,omitempty"`
+	OneOf     []string          `json:"one_of,omitempty"`
+	Tolerance float64           `json:"tolerance,omitempty"`
+	Schema    json.RawMessage   `json:"schema,omitempty"`
+	Values    map[string]string `json:"values,omitempty"`
 }
 
 // LoadTasks reads and validates one task file from fsys. An empty file (or
@@ -285,6 +294,9 @@ func (c Check) MarshalJSON() ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
+// Validate reports whether the check is complete and supported.
+func (c Check) Validate() error { return c.validate() }
+
 func (c Check) validate() error {
 	switch c.Type {
 	case "words":
@@ -302,6 +314,25 @@ func (c Check) validate() error {
 	case "json_keys":
 		if len(c.Keys) == 0 {
 			return fmt.Errorf("json_keys check needs keys")
+		}
+	case "contains":
+		if len(nonEmpty(c.Contains)) == 0 {
+			return fmt.Errorf("contains check needs at least one string in contains")
+		}
+	case "one_of":
+		if len(nonEmpty(c.OneOf)) == 0 {
+			return fmt.Errorf("one_of check needs at least one answer in one_of")
+		}
+	case "numeric":
+		if _, err := parseNumber(c.Expected); err != nil {
+			return fmt.Errorf("numeric check needs expected to be a number (got %q)", c.Expected)
+		}
+		if c.Tolerance < 0 {
+			return fmt.Errorf("numeric check: tolerance must be 0 or more")
+		}
+	case "json_schema":
+		if err := validateSchema(c.Schema); err != nil {
+			return fmt.Errorf("json_schema check: %w", err)
 		}
 	default:
 		return fmt.Errorf("unknown check type %q", c.Type)
@@ -355,6 +386,19 @@ func (c Check) Evaluate(response string) (pass bool, reason string) {
 			}
 		}
 		return true, ""
+	case "contains":
+		return evalContains(response, c.Contains)
+	case "one_of":
+		for _, want := range c.OneOf {
+			if strings.TrimSpace(want) != "" && normalize(response) == normalize(want) {
+				return true, ""
+			}
+		}
+		return false, "want one of " + strings.Join(quoteAll(c.OneOf), ", ")
+	case "numeric":
+		return evalNumeric(response, c.Expected, c.Tolerance)
+	case "json_schema":
+		return evalSchema(response, c.Schema)
 	}
 	return false, "unknown check type"
 }

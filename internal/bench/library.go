@@ -992,6 +992,11 @@ func cloneTasks(in []Task) []Task {
 		}
 		t.Check.Keys = append([]string(nil), t.Check.Keys...)
 		t.Check.AnyWord = append([]string(nil), t.Check.AnyWord...)
+		t.Check.Contains = nilIfEmpty(append([]string(nil), t.Check.Contains...))
+		t.Check.OneOf = nilIfEmpty(append([]string(nil), t.Check.OneOf...))
+		if len(t.Check.Schema) > 0 {
+			t.Check.Schema = append(json.RawMessage(nil), t.Check.Schema...)
+		}
 		if t.Check.Values != nil {
 			v := make(map[string]string, len(t.Check.Values))
 			for k, x := range t.Check.Values {
@@ -1044,4 +1049,11 @@ func (l *Library) ByIDList() []Task {
 		out[i].Profile = l.id
 	}
 	return out
+}
+
+func nilIfEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
 }

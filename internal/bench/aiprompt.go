@@ -118,7 +118,11 @@ func (l *Library) AIPrompt(o AIPromptOptions, fallback []Task) string {
 	p("- `{\"type\": \"equals\", \"expected\": \"44\"}`: the reply must equal `expected`, ignoring case, surrounding spaces, quotes and a trailing period. Best for numbers, single words and short exact strings.\n")
 	p("- `{\"type\": \"regex\", \"pattern\": \"^\\\\s*apple\\\\s*,\\\\s*banana\\\\s*$\"}`: the reply must match a Go (RE2) regular expression. Use it when several spellings are fine; anchor with ^ and $. Remember to double the backslashes in JSON.\n")
 	p("- `{\"type\": \"words\", \"words\": 7, \"any_word\": [\"rain\", \"rainy\"]}`: the reply has exactly `words` whitespace-separated words; optional `any_word` requires at least one of those words (case-insensitive).\n")
-	p("- `{\"type\": \"json_keys\", \"keys\": [\"x\", \"y\"], \"values\": {\"x\": \"3\", \"y\": \"-4\"}}`: the reply is a JSON object with all `keys`; optional `values` also fixes their values (compared as text, case-insensitive). Code fences around the JSON are allowed.\n\n")
+	p("- `{\"type\": \"json_keys\", \"keys\": [\"x\", \"y\"], \"values\": {\"x\": \"3\", \"y\": \"-4\"}}`: the reply is a JSON object with all `keys`; optional `values` also fixes their values (compared as text, case-insensitive). Code fences around the JSON are allowed.\n")
+	p("- `{\"type\": \"numeric\", \"expected\": \"1250.50\", \"tolerance\": 0.01}`: the reply holds exactly one number, within `tolerance` of `expected`. Thousands separators, currency signs and units are ignored. Best for amounts, counts and measurements.\n")
+	p("- `{\"type\": \"one_of\", \"one_of\": [\"billing\", \"payments\"]}`: the reply equals one of the listed answers (compared like equals). Use it when there are synonyms.\n")
+	p("- `{\"type\": \"contains\", \"contains\": [\"refund\", \"4417\"]}`: the reply contains every listed string (case-insensitive). Use it for free-text replies that must mention key facts.\n")
+	p("- `{\"type\": \"json_schema\", \"schema\": {\"type\": \"object\", \"required\": [\"total\"], \"properties\": {\"total\": {\"type\": \"number\"}}}}`: the reply is JSON matching the schema. Only these keywords are allowed: %s. Any other keyword makes the task invalid.\n\n", strings.Join(SupportedSchemaKeywords(), ", "))
 
 	p("## Output format\n\n")
 	p("Reply with ONE JSON object and nothing else (a ```json fenced block is fine). Shape:\n\n")

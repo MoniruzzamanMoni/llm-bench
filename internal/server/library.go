@@ -301,6 +301,10 @@ func (s *Server) tryCheck(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	if err := req.Check.Validate(); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"pass": false, "reason": "the check itself is invalid: " + err.Error()})
+		return
+	}
 	pass, reason := req.Check.Evaluate(req.Answer)
 	writeJSON(w, http.StatusOK, map[string]any{"pass": pass, "reason": reason})
 }
