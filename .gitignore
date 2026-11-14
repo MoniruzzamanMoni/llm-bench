@@ -3,3 +3,7 @@
 /results/*.json
 *.tmp
 llm-bench-report*.html
+
+# Claude Code: saved responses and personal settings
+/.claude/responses/
+/.claude/settings.local.json
