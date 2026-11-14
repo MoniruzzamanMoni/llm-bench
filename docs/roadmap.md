@@ -33,16 +33,18 @@ All local runs were on an **Apple M4 with 16 GB of RAM**, on the built-in Defaul
 | gemma3:4b (3.4 GB) | model default | 66% | 100 | 0.7 s | fast, no reasoning |
 | openai/gpt-oss-20b (Groq, free) | model default | 96% | 30 | 0.5 s | levels 1–3 only |
 
-**Thinking is the biggest lever on hard tasks** (levels 6–10, same tasks):
+**Thinking is the biggest lever on hard tasks** (levels 6–10, plain prompt, the same 50 tasks on both sides):
 
-| Model | Thinking off | Thinking on | Time cost |
+| Model | Thinking off | Thinking on | Time per answer |
 |---|---|---|---|
-| gemma4:12b | 72% | 94% | about 2.6 s → 38 s per answer |
-| gemma4:e4b | 66% | 87% | about 1.5 s → 10 s |
-| granite4.2:3b | 47% | 75% | about 0.8 s → 14 s |
+| gemma4:12b | 66% | 92% | 2.6 s → 38 s |
+| gemma4:e4b | 60% | 88% | 1.6 s → 12 s |
+| granite4.2:3b | 42% | 72% | 0.9 s → 15 s |
 
-**A worked example helps big models, not small ones** (thinking off, levels 6–10): gemma4:12b goes from 66% to 78%;
-the 3–4B models gain little or lose a few points.
+**A worked example is the cheap lever** (thinking off, levels 6–10): gemma4:12b 66% → 78%, gemma4:e4b 60% → 72%,
+granite4.2:3b 42% → 52%, gemma3:4b 48% → 56%, llama3.2:3b 50% → 52%, at almost no extra time. With 50 answers per cell
+the ranges still overlap: a strong hint, not yet proof. (An earlier version of this page said examples help only big
+models; that compared different level sets.)
 
 **Caveat before you present these:** with 10 tasks per level, one answer is 10 points. 89 out of 100 has a 95%
 range of about 81–94%; 9 out of 10 has a range of about 60–98%. The ranking at the top is not yet statistically
@@ -107,14 +109,14 @@ good answers.
 
 ## 4. Roadmap
 
-**Now (1–2 weeks): credibility and the demo flow**
-1. Confidence ranges and a "too close to call" marker (S)
-2. Reproducibility record: model digest, quantization, task-set hash (S)
-3. Lenient scoring and a format-compliance score (S)
-4. Profile system prompt (S)
-5. `contains`, `numeric`, `one_of`, `json_schema` checks (S–M)
-6. Recommendation card with RAM, time and accuracy limits (M)
-7. Build 3 real profiles for the presentation (section 5)
+**Now: done (2026-11-14)**
+1. ✅ Confidence ranges and a "too close to call" marker
+2. ✅ Reproducibility record: model digest, quantization, app version, task-set fingerprint
+3. ✅ Lenient scoring and a format-compliance score
+4. ✅ Profile system prompt
+5. ✅ `contains`, `numeric`, `one_of`, `json_schema` checks
+6. ✅ Recommendation card with model-size, time and accuracy limits, plus the Pareto front
+7. ✅ Three real profiles for the presentation, in `examples/profiles/`
 
 **Next (weeks 3–5): real-world depth**
 - Task templates (M)
@@ -158,8 +160,8 @@ Aim for 30–50 tasks per profile over 3–5 levels, so pass rates have ranges o
    catches a bad gold answer → import.
 5. **Live: run 5–6 local models**: start the run, show answers streaming. Use pre-recorded results if time is short.
 6. **Result 1: size vs accuracy**: a 2.2 GB model at about 90% and an 8 GB model at about 97%, on a 16 GB laptop.
-7. **Result 2: thinking is the lever**: +21–28 points on hard tasks, at 7–17× the time. Know when to pay for it.
-8. **Result 3: prompts matter differently by size**: worked examples help 12B models, not 3B ones.
+7. **Result 2: thinking is the lever**: +26–30 points on hard tasks, at 8–17× the time. Know when to pay for it.
+8. **Result 3: one worked example**: +8–12 points for four of five models, at almost no cost; try it before thinking.
 9. **The recommendation**: for each real profile, "use model M with settings S: N% at T seconds, fits in R GB".
 10. **Honest limits**: where the open models failed (longest documents, hardest levels) and what the ranges are.
 11. **Take-home**: the repo, the profile gallery, and how to bring your own task.
