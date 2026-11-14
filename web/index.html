@@ -35,7 +35,9 @@
         <h2>Leaderboard</h2>
         <p class="sub">One row per model · thinking · prompt, merged across the selected runs. Click a row to add it to the comparison charts (up to 6). Compare pass rates with care when the Levels column differs, or turn on “Common tasks only”.</p>
         <div class="compare-chips" id="compare-chips"></div>
+        <div class="note small lb-note" id="lb-note" hidden></div>
         <div class="table-wrap"><table class="grid" id="leaderboard"></table></div>
+        <p class="muted small" style="margin:8px 0 0">The light band on each bar is the 95% range of the pass rate (Wilson interval). With 10 answers it is wide (9/10 → 60–98%); with 100 it narrows (89/100 → 81–94%).</p>
       </div>
 
       <div class="row-2">

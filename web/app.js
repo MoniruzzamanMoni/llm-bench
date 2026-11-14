@@ -59,6 +59,15 @@
     const type = res.headers.get("content-type") || "";
     return type.includes("json") ? res.json() : res.text();
   }
+  // Wilson score interval: a 95% range for a pass rate of p out of n. It stays
+  // inside 0–100% and is honest for small n (9/10 → 60–98%).
+  function wilson(p, n, z = 1.96) {
+    if (!n) return null;
+    const ph = p / n, z2 = z * z, d = 1 + z2 / n;
+    const c = (ph + z2 / (2 * n)) / d, w = (z * Math.sqrt((ph * (1 - ph)) / n + z2 / (4 * n * n))) / d;
+    return [Math.max(0, c - w), Math.min(1, c + w)];
+  }
+  const rangeText = (ci) => (ci ? `${Math.round(ci[0] * 100)}–${Math.round(ci[1] * 100)}%` : "");
   function median(a) {
     if (!a.length) return null;
     const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
@@ -181,6 +190,7 @@
       }
     }
     s.acc = s.attempted ? s.passed / s.attempted : null;
+    s.ci = wilson(s.passed, s.attempted);
     s.avgSec = s.secs.length ? s.secs.reduce((a, b) => a + b, 0) / s.secs.length : null;
     s.medSec = median(s.secs);
     s.avgTok = s.tokCount ? s.tok / s.tokCount : null;
@@ -404,7 +414,7 @@
     box.append(
       tile("Answers analysed", att.length.toLocaleString(), `${CONFIGS.length} configurations · ${MODEL.runs.length} run${MODEL.runs.length === 1 ? "" : "s"}` +
         (errs ? ` · ${errs} errors not counted` : "")),
-      tile("Best accuracy", best ? pct(best.stats.acc) : "–", best ? cfgLabel(best, true) : ""),
+      tile("Best accuracy", best ? pct(best.stats.acc) : "–", best ? `${cfgLabel(best, true)} · range ${rangeText(best.stats.ci)}` : ""),
       tile("Fast and nearly as good", fastGood ? secs(fastGood.stats.avgSec) : "–",
         fastGood ? `${cfgLabel(fastGood, true)} · ${pct(fastGood.stats.acc)}` : ""),
       tile("Fastest generation", fastest ? num(fastest.stats.tps, 0) + " tok/s" : "–", fastest ? cfgLabel(fastest, true) : ""),
@@ -447,6 +457,20 @@
       class: ["sortable", c.num ? "num" : "", state.sort.key === c.key ? "sorted" : "", state.sort.key === c.key && state.sort.asc ? "asc" : ""].join(" "),
       onclick: () => { state.sort = { key: c.key, asc: state.sort.key === c.key ? !state.sort.asc : c.key === "name" || c.key === "avg" || c.key === "med" || c.key === "tok" || c.key === "err" || c.key === "cap" }; renderLeaderboard(); },
     }, c.label)));
+    // the leader is the configuration with the highest *low end* of its range, so 97 of 100 beats a lucky
+    // 10 of 10; others whose range reaches the leader's are statistically tied with it
+    const best = [...CONFIGS].filter((c) => c.stats.ci).sort((a, b) => b.stats.ci[0] - a.stats.ci[0])[0];
+    const tied = (c) => best && c !== best && c.stats.ci && c.stats.ci[1] >= best.stats.ci[0];
+    const nTied = CONFIGS.filter(tied).length;
+    const note = $("#lb-note");
+    note.hidden = !best || CONFIGS.length < 2;
+    note.innerHTML = "";
+    if (best && CONFIGS.length > 1) {
+      note.append(nTied
+        ? h("span", null, "Most reliably best: ", h("b", null, cfgLabel(best, true)), ` (${pct(best.stats.acc)}, 95% range ${rangeText(best.stats.ci)}). `,
+          h("b", null, "Too close to call: "), `${nTied} other configuration${nTied === 1 ? "" : "s"} marked ≈ could be just as good. More tasks or repetitions would separate them.`)
+        : h("span", null, h("b", null, cfgLabel(best, true)), ` leads clearly: its 95% range (${rangeText(best.stats.ci)}) doesn't overlap any other.`));
+    }
     const body = h("tbody");
     for (const c of list) {
       const s = c.stats, on = state.compare.includes(c.key);
@@ -457,7 +481,15 @@
           h("span", { class: "tag" }, c.variant),
           c.provider !== "ollama" ? h("span", { class: "tag" }, c.provider) : null,
           allProfiles() ? h("span", { class: "tag tag-profile" }, profileLabel(c.profile)) : null),
-        h("td", null, h("div", { class: "bar-cell" }, h("div", { class: "bar-track" }, h("div", { class: "bar-fill", style: `width:${(s.acc || 0) * 100}%` })), h("b", null, pct(s.acc)))),
+        h("td", { title: s.ci ? `95% range: ${rangeText(s.ci)} (${s.passed} of ${s.attempted})` : null },
+          h("div", { class: "bar-cell" },
+            h("div", { class: "bar-track" },
+              h("div", { class: "bar-fill", style: `width:${(s.acc || 0) * 100}%` }),
+              s.ci ? h("div", { class: "bar-ci", style: `left:${s.ci[0] * 100}%;width:${(s.ci[1] - s.ci[0]) * 100}%` }) : null),
+            h("b", null, pct(s.acc)),
+            h("span", { class: "ci-text" }, rangeText(s.ci)),
+            c === best && nTied ? h("span", { class: "tag tag-top" }, "top") : null,
+            tied(c) ? h("span", { class: "tag tag-tie", title: "Its range overlaps the top configuration's: it may be just as good" }, "≈ top") : null)),
         h("td", { class: "num" }, `${s.passed}/${s.attempted}`),
         h("td", null, levelSpan(s.levels)),
         h("td", { class: "num" }, secs(s.avgSec)),
