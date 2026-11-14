@@ -137,7 +137,8 @@ different levels merge into one difficulty curve. Filters (levels, thinking, pro
 | Section | What it shows |
 |---|---|
 | Summary tiles | best accuracy, the fastest configuration within 10 points of the best, fastest generation |
-| Leaderboard | pass rate (answered requests only), levels covered, average and median time, tokens, tokens/s, errors, token-cap hits — sortable; click rows to compare |
+| Leaderboard | pass rate with its 95% range, levels covered, average and median time, tokens, tokens/s, errors, token-cap hits, format compliance — sortable; click rows to compare |
+| Recommendation | the smallest model that meets your limits on model size, time per answer and pass rate, and the Pareto front of real trade-offs |
 | Strengths by task type | radar of pass rate per category for up to 6 compared configurations |
 | Difficulty curve | pass rate per level |
 | Accuracy vs. time | every configuration on one log-time scatter, compared ones coloured |
@@ -147,6 +148,25 @@ different levels merge into one difficulty curve. Filters (levels, thinking, pro
 | What thinking and examples change | per model, the pass-rate change per category from turning thinking on and from adding the worked example, measured only on tasks both settings ran, with the time multiplier |
 | Task matrix | every task × every configuration; click a cell to read all the answers |
 | Responses | searchable, filterable list of every answer |
+
+**How sure is a pass rate?** Every pass rate shows its 95% range (a Wilson interval), as a light band on its bar and
+as text. With 10 answers the range is wide (9/10 → 60–98%); with 100 it narrows (89/100 → 81–94%). The leader is the
+configuration with the highest *low end* of its range, so 97 of 100 outranks a lucky 10 of 10, and configurations
+whose range reaches the leader's are marked **≈ top**: too close to call without more tasks.
+
+**Strict or lenient scoring.** Strict scoring (the default) requires the format the task asks for. The **Scoring**
+switch changes every chart to lenient scoring, which forgives format slips ("The answer is 44.", "17 + 26 = 43", a
+final answer after some reasoning, one JSON object inside a sentence) but never guesses: "44, not 45", several lines
+without an answer marker, or two JSON objects still fail. The **Format** column shows how often a right answer also
+followed the format exactly. Runs made before lenient scoring existed are counted strictly.
+
+**Recommendation.** Set the largest model size (download size; RAM use is higher once context is loaded), the
+slowest average answer and the lowest pass rate you accept. The card names the smallest configuration that meets all
+three, with at least 20 answers (or every task of a smaller set). If none does, it shows the most accurate model that
+fits the size limit and what it misses. Sizes come from each run's model record, or from installed Ollama models.
+
+**Same tasks?** Each run records a fingerprint of the tasks it used per profile. If the selected runs used different
+versions of a profile's tasks (they were edited in between), the dashboard says so.
 
 **Compare fairly:** when configurations covered different levels, their overall pass rates are not comparable. Turn
 on **Common tasks only** to score everyone on the tasks they all ran.
@@ -185,6 +205,10 @@ The profile's **description** is the brief for **Prompt for AI…**. Write what 
 assistant is asked for tasks from that domain. If the profile has no categories yet, the assistant is asked to
 propose them as well. **Delete** moves the profile's folder to `profiles/.trash/`, so you can move it back to restore
 it. The Default profile can't be deleted.
+
+**System prompt:** a profile can set a system prompt, sent as the system message before every task, the way the use
+case would run in production. Runs record the prompt they used, and resume sends the same one even if the profile
+changed since.
 
 **Running profiles:** in **New run**, tick one or more profiles. The level chips and the request estimate add up the
 tasks of the ticked profiles; a profile that lacks a chosen level simply adds no tasks for it. Every result records
@@ -293,6 +317,19 @@ and reason, timing (`seconds` excludes rate-limit waits and retries), token coun
 the provider reports them) and `tokens_per_second` with its `tps_source`: `eval` is the server's own generation time;
 `wall` is end-to-end time, used for OpenRouter and when Ollama reports an impossible generation time (longer than the
 whole request — it happens).
+
+Each result also has `profile` (absent for the Default profile) and `lenient_pass`. To make a run reproducible, the
+run records:
+
+| Field | What it holds |
+|---|---|
+| `tasks[].check` | how each task was scored when the run was made |
+| `system_prompts` | the system prompt per profile |
+| `task_sets` | a fingerprint per profile of the exact tasks and system prompt used |
+| `model_info` | per local model: digest, family, parameter size, quantization, size on disk, context length |
+| `app_version` | the git commit llm-bench was built from |
+
+Runs made before a field existed simply lack it and still load.
 
 ## Development
 
