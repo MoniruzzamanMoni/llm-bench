@@ -265,7 +265,7 @@ def example_for(field, real):
 PRIORITY_RULES = ("Priority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); "
                   "high = money taken wrongly (double or wrong charge) or the customer cannot log in; "
                   "medium = a delivery or product problem, or a broken feature with a workaround; "
-                  "low = questions, suggestions and cosmetic issues.")
+                  "low = questions, requests for documents or information, suggestions and cosmetic issues.")
 
 
 def support_tasks():
@@ -418,7 +418,7 @@ def policy_tasks():
     hotel = min(300, HOTEL["high-cost"]) * 2
     meals = min(80, 75) + min(70, 75)
     multi = [
-        ("pol-l5-tokyo", "All receipts were kept and expenses were submitted 10 days after the trip. In Tokyo, Noor paid $300 per night for 2 nights, and spent $80 and $70 on meals on two full days. "
+        ("pol-l5-tokyo", "All receipts were kept and expenses were submitted 10 days after the trip. On an international trip to Tokyo, Noor paid $300 per night for 2 nights, and spent $80 and $70 on meals on two full days (not travel days). "
          "How much can be reimbursed for hotel and meals together, in dollars?", hotel + meals,
          "All receipts were kept. In New York someone paid $200 per night for 3 nights. How much can be reimbursed for the hotel, in dollars?", 3 * 200),
         ("pol-l5-mixed", "All receipts were kept and expenses were submitted on time. On a domestic trip from Monday to Wednesday (Monday departure, Wednesday return), Leo spent $60 on meals each day "

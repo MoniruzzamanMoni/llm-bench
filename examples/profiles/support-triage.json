@@ -276,14 +276,14 @@
       "id": "sup-l3-priority-1",
       "level": 3,
       "category": "priority",
-      "prompt": "Ticket:\n\"\"\"\nHello, I was charged twice for order #A-48213 this morning, two identical payments of $86.40 on my card. Please refund the duplicate.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+      "prompt": "Ticket:\n\"\"\"\nHello, I was charged twice for order #A-48213 this morning, two identical payments of $86.40 on my card. Please refund the duplicate.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
       "check": {
         "type": "equals",
         "expected": "high"
       },
       "gold": "high",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
         "answer": "medium"
       }
     },
@@ -291,14 +291,14 @@
       "id": "sup-l3-priority-2",
       "level": 3,
       "category": "priority",
-      "prompt": "Ticket:\n\"\"\"\nSomeone changed the email on my account and placed an order I didn't make. I think my account was hacked. Please lock it now.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+      "prompt": "Ticket:\n\"\"\"\nSomeone changed the email on my account and placed an order I didn't make. I think my account was hacked. Please lock it now.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
       "check": {
         "type": "equals",
         "expected": "urgent"
       },
       "gold": "urgent",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
         "answer": "medium"
       }
     },
@@ -306,14 +306,14 @@
       "id": "sup-l3-priority-3",
       "level": 3,
       "category": "priority",
-      "prompt": "Ticket:\n\"\"\"\nThe mobile app crashes every time I open the 'My orders' screen. I'm on Android 15 and already reinstalled it. The website works fine.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+      "prompt": "Ticket:\n\"\"\"\nThe mobile app crashes every time I open the 'My orders' screen. I'm on Android 15 and already reinstalled it. The website works fine.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
       "check": {
         "type": "equals",
         "expected": "medium"
       },
       "gold": "medium",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nI was charged $15 more than the price shown at checkout for order #Z-00002. Please refund the difference.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+        "prompt": "Ticket:\n\"\"\"\nI was charged $15 more than the price shown at checkout for order #Z-00002. Please refund the difference.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
         "answer": "high"
       }
     },
@@ -321,14 +321,14 @@
       "id": "sup-l3-priority-4",
       "level": 3,
       "category": "priority",
-      "prompt": "Ticket:\n\"\"\"\nSmall thing: on the checkout page the 'Apply coupon' button text is cut off on narrow screens. Coupons still work.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+      "prompt": "Ticket:\n\"\"\"\nSmall thing: on the checkout page the 'Apply coupon' button text is cut off on narrow screens. Coupons still work.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
       "check": {
         "type": "equals",
         "expected": "low"
       },
       "gold": "low",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
         "answer": "medium"
       }
     },
@@ -336,14 +336,14 @@
       "id": "sup-l3-priority-5",
       "level": 3,
       "category": "priority",
-      "prompt": "Ticket:\n\"\"\"\nI can't log in to my account. The password reset email never arrives and I've tried three times today.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+      "prompt": "Ticket:\n\"\"\"\nI can't log in to my account. The password reset email never arrives and I've tried three times today.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
       "check": {
         "type": "equals",
         "expected": "high"
       },
       "gold": "high",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
         "answer": "medium"
       }
     },
@@ -351,14 +351,14 @@
       "id": "sup-l3-priority-6",
       "level": 3,
       "category": "priority",
-      "prompt": "Ticket:\n\"\"\"\nThere are three charges on my credit card from your store that I never made, $49.99 each, all from last night. This looks like fraud.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+      "prompt": "Ticket:\n\"\"\"\nThere are three charges on my credit card from your store that I never made, $49.99 each, all from last night. This looks like fraud.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
       "check": {
         "type": "equals",
         "expected": "urgent"
       },
       "gold": "urgent",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nWhat is the priority of this ticket? Reply with only one word: urgent, high, medium or low.",
         "answer": "medium"
       }
     },
@@ -366,7 +366,7 @@
       "id": "sup-l4-triage-1",
       "level": 4,
       "category": "json",
-      "prompt": "Ticket:\n\"\"\"\nMy order #B-10577 was supposed to arrive last Friday and the tracking page hasn't updated in six days. Where is my package?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+      "prompt": "Ticket:\n\"\"\"\nMy order #B-10577 was supposed to arrive last Friday and the tracking page hasn't updated in six days. Where is my package?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
       "check": {
         "type": "json_keys",
         "keys": [
@@ -382,7 +382,7 @@
       },
       "gold": "{\"category\": \"shipping\", \"priority\": \"medium\", \"language\": \"English\"}",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nI was charged $15 more than the price shown at checkout for order #Z-00002. Please refund the difference.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+        "prompt": "Ticket:\n\"\"\"\nI was charged $15 more than the price shown at checkout for order #Z-00002. Please refund the difference.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
         "answer": "{\"category\": \"billing\", \"priority\": \"high\", \"language\": \"English\"}"
       }
     },
@@ -390,7 +390,7 @@
       "id": "sup-l4-triage-2",
       "level": 4,
       "category": "json",
-      "prompt": "Ticket:\n\"\"\"\nCould you send me a VAT invoice for order #C-22019? I need it for my company's expense report. The billing name should be Lumen Design Studio.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+      "prompt": "Ticket:\n\"\"\"\nCould you send me a VAT invoice for order #C-22019? I need it for my company's expense report. The billing name should be Lumen Design Studio.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
       "check": {
         "type": "json_keys",
         "keys": [
@@ -406,7 +406,7 @@
       },
       "gold": "{\"category\": \"billing\", \"priority\": \"low\", \"language\": \"English\"}",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
         "answer": "{\"category\": \"shipping\", \"priority\": \"medium\", \"language\": \"English\"}"
       }
     },
@@ -414,7 +414,7 @@
       "id": "sup-l4-triage-3",
       "level": 4,
       "category": "json",
-      "prompt": "Ticket:\n\"\"\"\nBonjour, j'ai été débité deux fois pour la commande #F-71002. Pouvez-vous rembourser le paiement en double ?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+      "prompt": "Ticket:\n\"\"\"\nBonjour, j'ai été débité deux fois pour la commande #F-71002. Pouvez-vous rembourser le paiement en double ?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
       "check": {
         "type": "json_keys",
         "keys": [
@@ -430,7 +430,7 @@
       },
       "gold": "{\"category\": \"billing\", \"priority\": \"high\", \"language\": \"French\"}",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
         "answer": "{\"category\": \"shipping\", \"priority\": \"medium\", \"language\": \"English\"}"
       }
     },
@@ -438,7 +438,7 @@
       "id": "sup-l4-triage-4",
       "level": 4,
       "category": "json",
-      "prompt": "Ticket:\n\"\"\"\nHallo, ich kann mich seit gestern nicht mehr in mein Konto einloggen. Das Passwort wird immer als falsch angezeigt.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+      "prompt": "Ticket:\n\"\"\"\nHallo, ich kann mich seit gestern nicht mehr in mein Konto einloggen. Das Passwort wird immer als falsch angezeigt.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
       "check": {
         "type": "json_keys",
         "keys": [
@@ -454,7 +454,7 @@
       },
       "gold": "{\"category\": \"account\", \"priority\": \"high\", \"language\": \"German\"}",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
         "answer": "{\"category\": \"shipping\", \"priority\": \"medium\", \"language\": \"English\"}"
       }
     },
@@ -507,7 +507,7 @@
       "id": "sup-l5-triage-1",
       "level": 5,
       "category": "json",
-      "prompt": "Ticket:\n\"\"\"\nThe package for order #G-90311 arrived on time and everything is fine with it, but you charged my card $120 although the order total was $102. Please fix the amount.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+      "prompt": "Ticket:\n\"\"\"\nThe package for order #G-90311 arrived on time and everything is fine with it, but you charged my card $120 although the order total was $102. Please fix the amount.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
       "check": {
         "type": "json_keys",
         "keys": [
@@ -523,7 +523,7 @@
       },
       "gold": "{\"category\": \"billing\", \"priority\": \"high\", \"language\": \"English\"}",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
         "answer": "{\"category\": \"shipping\", \"priority\": \"medium\", \"language\": \"English\"}"
       }
     },
@@ -531,7 +531,7 @@
       "id": "sup-l5-triage-2",
       "level": 5,
       "category": "json",
-      "prompt": "Ticket:\n\"\"\"\nOlá! Adoro a vossa loja. Seria ótimo poder pagar com MB Way no checkout.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+      "prompt": "Ticket:\n\"\"\"\nOlá! Adoro a vossa loja. Seria ótimo poder pagar com MB Way no checkout.\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
       "check": {
         "type": "json_keys",
         "keys": [
@@ -547,7 +547,7 @@
       },
       "gold": "{\"category\": \"feature_request\", \"priority\": \"low\", \"language\": \"Portuguese\"}",
       "example": {
-        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
+        "prompt": "Ticket:\n\"\"\"\nMy parcel for order #Z-00001 is stuck at the depot according to tracking. When will it be delivered?\n\"\"\"\n\nPriority rules: urgent = security problems (hacked account, card fraud, charges the customer never made); high = money taken wrongly (double or wrong charge) or the customer cannot log in; medium = a delivery or product problem, or a broken feature with a workaround; low = questions, requests for documents or information, suggestions and cosmetic issues.\nTriage this ticket as a JSON object with the keys \"category\" (one of: billing, technical, account, shipping, feature_request), \"priority\" (urgent, high, medium or low) and \"language\" (language name in English). Reply with only the JSON.",
         "answer": "{\"category\": \"shipping\", \"priority\": \"medium\", \"language\": \"English\"}"
       }
     }
