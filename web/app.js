@@ -380,6 +380,13 @@
       for (const m of res.models || []) if (m.size) { OLLAMA_SIZES[m.id] = m.size; OLLAMA_SIZES[m.id.replace(/:latest$/, "")] = m.size; }
     } catch (e) { /* Ollama not running: sizes come from the run records only */ }
   }
+  // local servers (Ollama, LM Studio, llama.cpp…) by the provider's own flag; a static report has no list
+  function isLocal(c) {
+    const p = c.provider || "ollama";
+    const info = state.info && (state.info.providers || []).find((x) => x.name === p);
+    if (info) return !!info.local || !!(c.info && c.info.size_bytes);
+    return ["ollama", "lmstudio", "llamacpp"].includes(p) || !!(c.info && c.info.size_bytes);
+  }
   function sizeOf(c) {
     if (c.info && c.info.size_bytes) return c.info.size_bytes;
     if ((c.provider || "ollama") === "ollama" && OLLAMA_SIZES && OLLAMA_SIZES[c.model]) return OLLAMA_SIZES[c.model];
@@ -399,15 +406,18 @@
       body.append(h("p", { class: "muted" }, "Pick one profile in the filters above: a recommendation only makes sense for one task set."));
       return;
     }
+    // at least 20 answers, or every task of a smaller task set
+    const nTasks = new Set(CONFIGS.flatMap((c) => c.rows.filter((r) => !r.skipped && !r.error).map((r) => r.task_id))).size;
+    const minN = Math.max(1, Math.min(rec.minN, nTasks));
     const cands = CONFIGS.filter((c) => c.stats.attempted > 0).map((c) => {
-      const size = sizeOf(c), local = (c.provider || "ollama") === "ollama" || !!(c.info && c.info.size_bytes);
+      const size = sizeOf(c), local = isLocal(c);
       const fails = [];
       if (!local && !rec.cloud) fails.push("cloud");
       if (local && size == null) fails.push("size unknown");
       if (size != null && Math.round(size / 1e8) / 10 > rec.maxGB) fails.push("too big"); // compare what is shown (one decimal)
       if (c.stats.avgSec > rec.maxSec) fails.push("too slow");
       if (c.stats.acc * 100 < rec.minAcc) fails.push("pass rate too low");
-      if (c.stats.attempted < rec.minN) fails.push(`only ${c.stats.attempted} answers`);
+      if (c.stats.attempted < minN) fails.push(`only ${c.stats.attempted} answers`);
       return { c, size, local, fails };
     });
     if (!cands.length) { body.append(h("p", { class: "muted" }, "No results for these filters.")); return; }
@@ -437,7 +447,7 @@
     }
     // Pareto front: nothing else is at once smaller, faster and more accurate
     // only what is under consideration: local models with a known size (cloud ones when ticked), enough answers
-    const sized = cands.filter((x) => (x.local ? x.size != null : rec.cloud) && x.c.stats.attempted >= rec.minN);
+    const sized = cands.filter((x) => (x.local ? x.size != null : rec.cloud) && x.c.stats.attempted >= minN);
     const dominated = (x) => sized.some((y) => y !== x && (y.size ?? 0) <= (x.size ?? 0) && y.c.stats.avgSec <= x.c.stats.avgSec && y.c.stats.acc >= x.c.stats.acc &&
       ((y.size ?? 0) < (x.size ?? 0) || y.c.stats.avgSec < x.c.stats.avgSec || y.c.stats.acc > x.c.stats.acc));
     const front = sized.filter((x) => !dominated(x)).sort((a, b) => (a.size ?? 1e15) - (b.size ?? 1e15) || b.c.stats.acc - a.c.stats.acc);
@@ -455,8 +465,11 @@
         h("td", { class: x.fails.length ? "bad small" : "ok" }, x.fails.length ? x.fails.join(", ") : "✓")));
     }
     t.append(tb);
-    body.append(h("p", { class: "muted small", style: "margin:12px 0 4px" }, `Configurations that nothing else beats on size, speed and pass rate at once: the real trade-offs (local models${rec.cloud ? " and cloud" : ""}, at least ${rec.minN} answers).`),
-      h("div", { class: "table-wrap" }, t));
+    body.append(h("p", { class: "muted small", style: "margin:12px 0 4px" }, `Configurations that nothing else beats on size, speed and pass rate at once: the real trade-offs (local models${rec.cloud ? " and cloud" : ""}, at least ${minN} answers).`));
+    if (front.length) body.append(h("div", { class: "table-wrap" }, t));
+    else body.append(h("p", { class: "muted small" }, rec.cloud
+      ? `Nothing to compare: no configuration has ${minN} or more answers with a known size.`
+      : `Nothing to compare: no local configuration has a known size and ${minN} or more answers. Tick “include cloud models” to compare cloud ones.`));
     const unknown = cands.filter((x) => x.fails.includes("size unknown")).length;
     if (unknown) body.append(h("p", { class: "muted small" }, `${unknown} local configuration${unknown > 1 ? "s have" : " has"} no known size (runs made before model records, and the model is no longer installed); they are left out.`));
   }
