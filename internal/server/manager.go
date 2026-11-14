@@ -58,6 +58,7 @@ func (m *Manager) Start(p provider.Provider, name string, s bench.Settings, task
 	if f.Name == "" {
 		f.Name = p.Name() + " · " + now.Format("Jan 2 15:04")
 	}
+	f.RecordEnvironment(context.Background(), p, tasks)
 	if bu, ok := p.(interface{ BaseURL() string }); ok {
 		f.ProviderURL = bu.BaseURL()
 	}

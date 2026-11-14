@@ -208,3 +208,41 @@ func clip(s string, n int) string {
 	}
 	return s
 }
+
+// Describe implements Describer from GET /api/tags. Names are listed with and
+// without a ":latest" tag, as users type either.
+func (o *Ollama) Describe(ctx context.Context) (map[string]ModelInfo, error) {
+	data, err := o.do(ctx, http.MethodGet, "/api/tags", nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Models []struct {
+			Name    string   `json:"name"`
+			Size    int64    `json:"size"`
+			Digest  string   `json:"digest"`
+			Caps    []string `json:"capabilities"`
+			Details struct {
+				Format        string `json:"format"`
+				Family        string `json:"family"`
+				ParameterSize string `json:"parameter_size"`
+				Quantization  string `json:"quantization_level"`
+				ContextLength int    `json:"context_length"`
+			} `json:"details"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("ollama: decode tags: %w", err)
+	}
+	out := map[string]ModelInfo{}
+	for _, m := range resp.Models {
+		info := ModelInfo{Digest: m.Digest, Family: m.Details.Family, ParameterSize: m.Details.ParameterSize,
+			Quantization: m.Details.Quantization, Format: m.Details.Format, SizeBytes: m.Size,
+			ContextLength: m.Details.ContextLength, Capabilities: m.Caps}
+		out[m.Name] = info
+		if base, ok := strings.CutSuffix(m.Name, ":latest"); ok {
+			out[base] = info
+		}
+	}
+	return out, nil
+}

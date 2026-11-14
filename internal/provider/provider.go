@@ -72,3 +72,22 @@ var (
 	// (common for popular free OpenRouter models). Trying again later usually works.
 	ErrUpstreamBusy = errors.New("model is rate-limited by its provider")
 )
+
+// ModelInfo says exactly which build of a model answered, so results can be
+// reproduced: "gemma4:e4b" changes when it is pulled again.
+type ModelInfo struct {
+	Digest        string   `json:"digest,omitempty"`
+	Family        string   `json:"family,omitempty"`
+	ParameterSize string   `json:"parameter_size,omitempty"`
+	Quantization  string   `json:"quantization,omitempty"`
+	Format        string   `json:"format,omitempty"`
+	SizeBytes     int64    `json:"size_bytes,omitempty"`
+	ContextLength int      `json:"context_length,omitempty"`
+	Capabilities  []string `json:"capabilities,omitempty"`
+}
+
+// Describer is implemented by providers that can describe the models they
+// serve (local servers); the map is keyed by model name.
+type Describer interface {
+	Describe(ctx context.Context) (map[string]ModelInfo, error)
+}

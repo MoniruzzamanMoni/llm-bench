@@ -150,6 +150,7 @@
         const hasLenient = r.lenient_pass != null;
         const lenient = state.filters.scoring === "lenient" && hasLenient;
         results.push(Object.assign({}, r, {
+          model_info: (run.model_info || {})[r.model] || null,
           strict_pass: !!r.pass, has_lenient: hasLenient, pass: lenient ? !!r.lenient_pass : !!r.pass,
           task_id: taskId, profile: r.profile && r.profile !== "default" ? r.profile : "default", run_created: run.created,
           run_id: run.id, run_name: run.name,
@@ -161,13 +162,17 @@
     noteCategories(new Set(results.map((r) => r.category)));
     addLevels(new Set(results.map((r) => r.level)));
     const profiles = [...new Set(results.map((r) => r.profile))];
+    // the same profile run with different task versions (edited between runs) is worth a warning
+    const versions = {};
+    for (const run of runs) for (const [p, hash] of Object.entries(run.task_sets || {})) (versions[p] = versions[p] || new Set()).add(hash);
+    const changed = Object.entries(versions).filter(([, set]) => set.size > 1).map(([p]) => p);
     const f = state.filters;
     if (f.profile !== "__all" && !profiles.includes(f.profile)) {
       // default: the task set of the newest run
       const newest = [...results].sort((a, b) => String(b.run_created || "").localeCompare(String(a.run_created || "")))[0];
       f.profile = newest ? newest.profile : "default";
     }
-    return { tasks, results, runs, profiles };
+    return { tasks, results, runs, profiles, changed };
   }
 
   function stats(rows) {
@@ -230,7 +235,8 @@
     const map = new Map();
     for (const r of rows) {
       const k = cfgKey(r);
-      if (!map.has(k)) map.set(k, { key: k, provider: r.provider, model: r.model, mode: r.mode, variant: r.variant, profile: r.profile, rows: [] });
+      if (!map.has(k)) map.set(k, { key: k, provider: r.provider, model: r.model, mode: r.mode, variant: r.variant, profile: r.profile, info: r.model_info, rows: [] });
+      if (!map.get(k).info && r.model_info) map.get(k).info = r.model_info;
       map.get(k).rows.push(r);
     }
     const out = [];
@@ -323,6 +329,10 @@
       return;
     }
     empty.hidden = true; body.hidden = false;
+    const warn = $("#dash-warn");
+    const changed = (MODEL.changed || []).filter((p) => state.filters.profile === "__all" || p === state.filters.profile);
+    warn.hidden = !changed.length;
+    warn.textContent = changed.length ? `The selected runs used different versions of the ${changed.map(profileLabel).join(", ")} task set${changed.length > 1 ? "s" : ""} (tasks were edited between runs). Compare with care, or turn on “Common tasks only”.` : "";
     const rows = filtered(MODEL);
     CONFIGS = configsOf(rows);
     // keep the comparison valid
@@ -351,6 +361,13 @@
     renderExplorer(rows);
   }
 
+  const gb = (bytes) => (bytes ? (bytes / 1e9).toFixed(1) + " GB" : "");
+  function modelInfoText(name, info) {
+    if (!info) return "";
+    return [name, [info.family, info.parameter_size, info.quantization, info.format].filter(Boolean).join(" · "),
+      info.size_bytes ? "size " + gb(info.size_bytes) : "", info.context_length ? "context " + info.context_length.toLocaleString() + " tokens" : "",
+      info.digest ? "digest " + info.digest.slice(0, 12) : ""].filter(Boolean).join("\n");
+  }
   function renderFilters() {
     const box = $("#filters");
     box.innerHTML = "";
@@ -494,7 +511,8 @@
       const s = c.stats, on = state.compare.includes(c.key);
       const sw = h("span", { class: "swatch" + (on ? "" : " none"), style: on ? `background:${colorOf(c.key)}` : "" });
       const tr = h("tr", { class: "selectable", onclick: () => toggleCompare(c.key), title: on ? "Remove from comparison" : "Add to comparison" },
-        h("td", null, sw, h("b", null, c.model),
+        h("td", { title: modelInfoText(c.model, c.info) || null }, sw, h("b", null, c.model),
+          c.info ? h("span", { class: "model-build" }, [c.info.parameter_size, c.info.quantization, gb(c.info.size_bytes)].filter(Boolean).join(" · ")) : null,
           h("span", { class: "tag" }, c.mode === "on" ? "thinking" : c.mode === "off" ? "no thinking" : "default"),
           h("span", { class: "tag" }, c.variant),
           c.provider !== "ollama" ? h("span", { class: "tag" }, c.provider) : null,
@@ -983,7 +1001,8 @@
         profiles: (r.settings && r.settings.profiles && r.settings.profiles.length) ? r.settings.profiles
           : [...new Set((r.tasks || []).map((t) => t.profile || "default"))],
         total: r.total, passed: (r.results || []).filter((x) => x.pass && !x.error && !x.skipped).length,
-        scored: (r.results || []).filter((x) => !x.skipped && !x.error).length, imported: r.imported }));
+        scored: (r.results || []).filter((x) => !x.skipped && !x.error).length, imported: r.imported,
+        model_info: r.model_info, app_version: r.app_version, task_sets: r.task_sets }));
       for (const r of STATIC.runs) state.loaded.set(r.id, r);
       state.selectedRuns = new Set(STATIC.runs.map((r) => r.id));
       return;
@@ -1020,7 +1039,11 @@
         h("td", null, created ? created.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""),
         h("td", null, r.provider),
         h("td", { class: "wrap", style: "max-width:200px" }, (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ")),
-        h("td", { class: "wrap", style: "max-width:340px" }, (r.models || []).join(", ")),
+        h("td", { class: "wrap", style: "max-width:340px",
+          title: [(r.models || []).map((m) => modelInfoText(m, (r.model_info || {})[m]) || m).join("\n\n"),
+            r.app_version ? "llm-bench " + r.app_version : "",
+            Object.entries(r.task_sets || {}).map(([p, hsh]) => `tasks ${profileLabel(p)}: ${hsh}`).join("\n")].filter(Boolean).join("\n\n") || null },
+          (r.models || []).join(", "), r.model_info ? h("span", { class: "muted small" }, " ⓘ") : null),
         h("td", null, levelSpan(r.levels || [])),
         h("td", { class: "num" }, `${r.done}/${r.total || r.done}`),
         h("td", { class: "num" }, r.scored ? pct(r.passed / r.scored) : "–"),

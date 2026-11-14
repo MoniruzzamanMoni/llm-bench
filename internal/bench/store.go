@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"llm-bench/internal/provider"
 )
 
 // Run statuses.
@@ -51,6 +53,13 @@ type RunFile struct {
 	Settings    Settings   `json:"settings"`
 	Total       int        `json:"total"`
 	Tasks       []TaskInfo `json:"tasks"`
+	// AppVersion is the llm-bench build that made the run.
+	AppVersion string `json:"app_version,omitempty"`
+	// ModelInfo records the exact build of each model (local servers only).
+	ModelInfo map[string]provider.ModelInfo `json:"model_info,omitempty"`
+	// TaskSets fingerprints the tasks used per profile (see TaskSetHashes):
+	// runs with the same fingerprint ran exactly the same tasks.
+	TaskSets map[string]string `json:"task_sets,omitempty"`
 	// SystemPrompts holds the system prompt used per profile (by API name);
 	// resuming sends the same one even if the profile changed since.
 	SystemPrompts map[string]string `json:"system_prompts,omitempty"`
@@ -69,10 +78,14 @@ type RunMeta struct {
 	Models   []string  `json:"models"`
 	Levels   []int     `json:"levels"`
 	Profiles []string  `json:"profiles"` // task sets used, by API name
-	Done     int       `json:"done"`
-	Total    int       `json:"total"`
-	Passed   int       `json:"passed"`
-	Scored   int       `json:"scored"`
+	// Reproducibility record, see RunFile.
+	AppVersion string                        `json:"app_version,omitempty"`
+	ModelInfo  map[string]provider.ModelInfo `json:"model_info,omitempty"`
+	TaskSets   map[string]string             `json:"task_sets,omitempty"`
+	Done       int                           `json:"done"`
+	Total      int                           `json:"total"`
+	Passed     int                           `json:"passed"`
+	Scored     int                           `json:"scored"`
 	// Errors counts requests that ended in an error (rate limits, timeouts …).
 	Errors int `json:"errors"`
 	// Resumable is how many requests resuming would send: errors plus, for runs
@@ -85,7 +98,8 @@ type RunMeta struct {
 func (f *RunFile) Meta() RunMeta {
 	m := RunMeta{ID: f.ID, Name: f.Name, Created: f.Created, Status: f.Status, Error: f.Error,
 		Provider: f.Provider, Models: f.Settings.Models, Levels: f.Settings.Levels, Profiles: f.ProfileNames(),
-		Done: len(f.Results), Total: f.Total, Imported: f.Imported}
+		Done: len(f.Results), Total: f.Total, Imported: f.Imported,
+		AppVersion: f.AppVersion, ModelInfo: f.ModelInfo, TaskSets: f.TaskSets}
 	for _, r := range f.Results {
 		if r.Skipped {
 			continue
