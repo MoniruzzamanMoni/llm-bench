@@ -134,6 +134,10 @@ good answers.
 
 ## 5. The presentation
 
+> **Update (2026-11-15):** for the tech-team audience the talk now centres on mail check and document Q&A. See
+> [talk-outline.md](talk-outline.md) and [real-tasks.md](real-tasks.md). The three profiles below remain as worked
+> examples.
+
 ### Thesis
 
 > "You don't need a paid API for many real tasks. A 3–12B open-weight model on a laptop can do them reliably, if you
