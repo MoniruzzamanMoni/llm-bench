@@ -1,8 +1,30 @@
+# Build output
 /llm-bench
 /llm-bench.exe
+/cmd/llm-bench/llm-bench
+*.test
+*.out
+go.work
+go.work.sum
+
+# Runs and reports
 /results/*.json
 *.tmp
 llm-bench-report*.html
+
+# Task profiles: deleted profiles and half-written imports
+# (whether profiles/ itself is committed is up to you, see README)
+/profiles/.trash/
+/profiles/.tmp-*/
+
+# Secrets: API keys for providers
+.env
+.env.*
+!.env.example
+
+# Editor and OS
+.vscode/
+.DS_Store
 
 # Claude Code: saved responses and personal settings
 /.claude/responses/
