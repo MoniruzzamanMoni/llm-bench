@@ -1,6 +1,7 @@
 # Talk outline and what it needs from the app
 
-The deck *Open-weight LLMs at work* (17 slides, speaker notes on every slide) is the outline for the talk
+The deck *Open-weight LLMs at work* (17 slides, speaker notes on every slide; full text in
+[presentation.md](presentation.md)) is the outline for the talk
 to tech teams: PMs, POs, and data science, UI, backend and RAG teams. The flagship is mail check, and document Q&A is
 the second focus; [real-tasks.md](real-tasks.md) §2 explains why.
 
