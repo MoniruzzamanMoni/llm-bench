@@ -1,0 +1,9 @@
+Hi [PERSON_2],
+
+Thank you for your patience, and sorry about the double charge on order [ID_1]. We've confirmed that the payment
+was taken twice and have refunded the second charge to your original card. It should appear within 3-5 working days.
+
+If you have any questions, reply to this email or call us, and quote order [ID_1].
+
+Best regards,
+[PERSON_1]

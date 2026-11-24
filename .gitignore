@@ -6,6 +6,7 @@
 *.out
 go.work
 go.work.sum
+__pycache__/
 
 # Runs and reports
 /results/*.json

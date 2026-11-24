@@ -1,0 +1,10 @@
+From: Sam Carter <sam.carter@example.com>
+Subject: Escalation: refund for order 88-41207
+
+Hi team,
+Our customer Priya Nair (Nair Design Ltd) called again about order 88-41207. She was charged twice and wants a
+refund. Her number is +44 20 7946 0958 and she's at 14 Elm Street, Bristol BS1 4DJ.
+Priya says the checkout page showed "Payment failed" both times. Can someone check the payment logs for 10.20.3.44
+around 14:05?
+Thanks,
+Sam

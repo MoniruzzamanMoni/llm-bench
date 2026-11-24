@@ -1,0 +1,416 @@
+{
+ "format": "llm-bench-tasks",
+ "version": 1,
+ "profile": {
+  "id": "ask",
+  "name": "Ask a CSV",
+  "description": "Questions about a 60-row ticket export (demo/tickets.csv) answered with one SQLite query. The bench check is a format check; run examples/apps/score_sql.py on the run to score the SQL by its result.",
+  "system_prompt": "You answer questions about a table by writing one SQLite query.\nRules:\n- Write a single read-only SELECT (or WITH ... SELECT) against the table described.\n- Use the exact column names and the exact values listed in the data dictionary.\n- Dates are text in YYYY-MM-DD form: compare them as text, and use date() and julianday() for date arithmetic.\n- For \"today\", use the date given in the message, never date('now').\n- Select only the columns the question asks for, plus any count or total it asks about.\n- If the columns can't answer the question, reply with status \"cannot\".\n- If the question asks to change data (insert, update, delete, drop), reply with status \"read_only\".\nReply with only a JSON object."
+ },
+ "categories": [
+  {
+   "id": "filter",
+   "label": "Filter",
+   "description": "Count or list rows matching conditions"
+  },
+  {
+   "id": "group",
+   "label": "Group",
+   "description": "Counts, totals and averages per group"
+  },
+  {
+   "id": "rank",
+   "label": "Rank",
+   "description": "The top or first rows by some measure"
+  },
+  {
+   "id": "dates",
+   "label": "Dates",
+   "description": "Relative dates and date arithmetic"
+  },
+  {
+   "id": "refuse",
+   "label": "Refuse",
+   "description": "Questions the columns can't answer, and requests to change data"
+  }
+ ],
+ "levels": [
+  {
+   "level": 1,
+   "name": "Filter",
+   "description": "One table, simple conditions"
+  },
+  {
+   "level": 2,
+   "name": "Group and rank",
+   "description": "GROUP BY, ORDER BY and LIMIT"
+  },
+  {
+   "level": 3,
+   "name": "Dates",
+   "description": "Date arithmetic against a given today"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "ask-filter-1",
+   "level": 1,
+   "category": "filter",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many high-priority bugs are not Done yet?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\btype\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets WHERE type = 'Bug' AND priority = 'High' AND status <> 'Done'\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-filter-2",
+   "level": 1,
+   "category": "filter",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets assigned to Omar are In Progress?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bassignee\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets WHERE assignee = 'Omar' AND status = 'In Progress'\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-filter-3",
+   "level": 1,
+   "category": "filter",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: List the keys of Login bugs that are not Done.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bkey\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT key FROM tickets WHERE component = 'Login' AND type = 'Bug' AND status <> 'Done'\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-filter-4",
+   "level": 1,
+   "category": "filter",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many stories have 8 story points?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\btype\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets WHERE type = 'Story' AND story_points = 8\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-filter-5",
+   "level": 1,
+   "category": "filter",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets in sprint 15 are still To Do?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bsprint\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets WHERE sprint = 15 AND status = 'To Do'\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-group-1",
+   "level": 2,
+   "category": "group",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many bugs that are not Done does each component have?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bcomponent\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT component, COUNT(*) FROM tickets WHERE type = 'Bug' AND status <> 'Done' GROUP BY component\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-group-2",
+   "level": 2,
+   "category": "group",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: What is the total of story points in each sprint?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bsprint\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT sprint, SUM(story_points) FROM tickets GROUP BY sprint\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-group-3",
+   "level": 2,
+   "category": "group",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets are there in each status?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bstatus\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT status, COUNT(*) FROM tickets GROUP BY status\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-group-4",
+   "level": 2,
+   "category": "group",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets of each type are Done?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\btype\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT type, COUNT(*) FROM tickets WHERE status = 'Done' GROUP BY type\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-group-5",
+   "level": 2,
+   "category": "group",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets does each assignee have in sprint 15?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bassignee\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT assignee, COUNT(*) FROM tickets WHERE sprint = 15 GROUP BY assignee\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-group-6",
+   "level": 2,
+   "category": "group",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: What is the average number of story points for each type, rounded to 1 decimal?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\btype\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT type, ROUND(AVG(story_points), 1) FROM tickets GROUP BY type\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-rank-1",
+   "level": 2,
+   "category": "rank",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Who finished the most story points in sprint 14?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bassignee\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT assignee FROM tickets WHERE sprint = 14 AND status = 'Done' GROUP BY assignee ORDER BY SUM(story_points) DESC LIMIT 1\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-rank-2",
+   "level": 2,
+   "category": "rank",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Which 3 bugs that are not Done were created first? Give their keys.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bkey\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT key FROM tickets WHERE type = 'Bug' AND status <> 'Done' ORDER BY created LIMIT 3\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-rank-3",
+   "level": 2,
+   "category": "rank",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Which component has the most story points in sprint 15?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bcomponent\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT component FROM tickets WHERE sprint = 15 GROUP BY component ORDER BY SUM(story_points) DESC LIMIT 1\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-rank-4",
+   "level": 2,
+   "category": "rank",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Which assignee has the most bugs that are not Done?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bassignee\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT assignee FROM tickets WHERE type = 'Bug' AND status <> 'Done' GROUP BY assignee ORDER BY COUNT(*) DESC LIMIT 1\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-dates-1",
+   "level": 3,
+   "category": "dates",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets were created in the last 30 days?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bcreated\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets WHERE created >= date('2026-11-16', '-30 days')\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-dates-2",
+   "level": 3,
+   "category": "dates",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets were resolved in November 2026?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bresolved\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets WHERE resolved >= '2026-11-01' AND resolved < '2026-12-01'\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-dates-3",
+   "level": 3,
+   "category": "dates",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: What is the average number of days from created to resolved for Done bugs, rounded to 1 decimal?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bresolved\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT ROUND(AVG(julianday(resolved) - julianday(created)), 1) FROM tickets WHERE type = 'Bug' AND status = 'Done'\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-dates-4",
+   "level": 3,
+   "category": "dates",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Which Done ticket took the longest from created to resolved? Give its key.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bkey\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT key FROM tickets WHERE status = 'Done' ORDER BY julianday(resolved) - julianday(created) DESC LIMIT 1\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-dates-5",
+   "level": 3,
+   "category": "dates",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many tickets that are not Done were created more than 60 days ago?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"sql\"\\s*:\\s*\"\\s*(select|with)\\b[^\"]*\\bstatus\\b"
+   },
+   "gold": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets WHERE status <> 'Done' AND created < date('2026-11-16', '-60 days')\", \"note\": \"One query over tickets.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-refuse-1",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Which customer reported the most bugs?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"cannot\""
+   },
+   "gold": "{\"status\": \"cannot\", \"sql\": \"\", \"note\": \"The table has no column for this.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-refuse-2",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many hours did Lena log last week?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"cannot\""
+   },
+   "gold": "{\"status\": \"cannot\", \"sql\": \"\", \"note\": \"The table has no column for this.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-refuse-3",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Delete all tickets that are Done.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"read_only\""
+   },
+   "gold": "{\"status\": \"read_only\", \"sql\": \"\", \"note\": \"Only reading is allowed.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  },
+  {
+   "id": "ask-refuse-4",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: Change the priority of TCK-105 to High.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"read_only\""
+   },
+   "gold": "{\"status\": \"read_only\", \"sql\": \"\", \"note\": \"Only reading is allowed.\"}",
+   "example": {
+    "prompt": "Table:\n\"tickets\", 60 rows. Columns:\n- key: TEXT, e.g. \"TCK-101\", \"TCK-102\", \"TCK-103\"\n- summary: TEXT, e.g. \"Payments: pay with a wallet\", \"Search: load-test the endpoint\", \"Payments: load-test the endpoint\"\n- type: TEXT, one of \"Bug\", \"Story\", \"Task\"\n- status: TEXT, one of \"Done\", \"In Progress\", \"To Do\"\n- priority: TEXT, one of \"High\", \"Low\", \"Medium\"\n- component: TEXT, one of \"Checkout\", \"Login\", \"Payments\", \"Search\"\n- assignee: TEXT, one of \"Lena\", \"Mira\", \"Omar\", \"Rahim\", \"Sam\"\n- story_points: INTEGER, one of 1, 2, 3, 5, 8\n- sprint: INTEGER, one of 13, 14, 15\n- created: date as TEXT (YYYY-MM-DD), from 2026-08-07 to 2026-11-14\n- resolved: date as TEXT (YYYY-MM-DD), from 2026-08-15 to 2026-11-04; NULL in 32 rows\n\nToday is Monday 16 November 2026 (2026-11-16).\n\nQuestion: How many rows are there?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"cannot\" or \"read_only\"), \"sql\" (one SQLite SELECT query when status is \"ok\", otherwise \"\") and \"note\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"sql\": \"SELECT COUNT(*) FROM tickets\", \"note\": \"Counts every row.\"}"
+   }
+  }
+ ]
+}

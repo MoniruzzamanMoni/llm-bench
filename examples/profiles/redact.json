@@ -1,0 +1,634 @@
+{
+ "format": "llm-bench-tasks",
+ "version": 1,
+ "profile": {
+  "id": "redact",
+  "name": "Redact",
+  "description": "Find the personal and confidential data in short texts (emails, notes, logs) so it can be removed before the text goes to a cloud AI. A task passes only when every item is found.",
+  "system_prompt": "You find personal and confidential data in text, so it can be removed before the text is shared.\nList: names of people, client company names, email addresses, phone numbers, postal addresses, IP addresses,\nand numbers that identify a person, customer, order or account (customer IDs, order numbers, account numbers,\nIBANs, card numbers, passport and ID numbers).\nDon't list: product or feature names, file names, error messages, dates, times, amounts or ordinary words.\nCopy each item exactly as it is written in the text. List each item once.\nReply with only a JSON object."
+ },
+ "categories": [
+  {
+   "id": "people",
+   "label": "People",
+   "description": "Names, including names that are also words and non-English names"
+  },
+  {
+   "id": "contact",
+   "label": "Contact",
+   "description": "Phone numbers and email addresses"
+  },
+  {
+   "id": "address",
+   "label": "Address",
+   "description": "Postal addresses"
+  },
+  {
+   "id": "ids",
+   "label": "IDs",
+   "description": "Order, customer and account numbers, IBANs, card and passport numbers"
+  },
+  {
+   "id": "company",
+   "label": "Company",
+   "description": "Client company names"
+  },
+  {
+   "id": "logs",
+   "label": "Logs",
+   "description": "Log lines with emails, IPs and IDs"
+  },
+  {
+   "id": "clean",
+   "label": "Clean",
+   "description": "Text with nothing to remove"
+  }
+ ],
+ "levels": [
+  {
+   "level": 1,
+   "name": "Obvious",
+   "description": "Contact details, or nothing to find"
+  },
+  {
+   "level": 2,
+   "name": "Context",
+   "description": "Names, addresses, IDs, companies"
+  },
+  {
+   "level": 3,
+   "name": "Logs",
+   "description": "Machine text with personal data inside"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "redact-people-1",
+   "level": 2,
+   "category": "people",
+   "prompt": "Text:\n\"\"\"\nHi Grace,\nThanks for joining the call. Will Turner will send the slides tomorrow, and Ahmed Karim will book the room.\nBest,\nDaniel\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Grace\"",
+     "Will Turner\"",
+     "Ahmed Karim\"",
+     "Daniel\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Grace\", \"type\": \"person\"}, {\"text\": \"Will Turner\", \"type\": \"person\"}, {\"text\": \"Ahmed Karim\", \"type\": \"person\"}, {\"text\": \"Daniel\", \"type\": \"person\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-people-2",
+   "level": 2,
+   "category": "people",
+   "prompt": "Text:\n\"\"\"\nMeeting notes, 12 Nov\nAttendees: Fatima Rahman, Lukas Becker, Chen Wei\nFatima presented the Q4 plan. Lukas will follow up with legal.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Fatima Rahman\"",
+     "Lukas Becker\"",
+     "Chen Wei\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Fatima Rahman\", \"type\": \"person\"}, {\"text\": \"Lukas Becker\", \"type\": \"person\"}, {\"text\": \"Chen Wei\", \"type\": \"person\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-people-3",
+   "level": 2,
+   "category": "people",
+   "prompt": "Text:\n\"\"\"\nRafiqul Islam approved the leave request for Nusrat Jahan. Please copy Tanvir Ahmed on the reply.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Rafiqul Islam\"",
+     "Nusrat Jahan\"",
+     "Tanvir Ahmed\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Rafiqul Islam\", \"type\": \"person\"}, {\"text\": \"Nusrat Jahan\", \"type\": \"person\"}, {\"text\": \"Tanvir Ahmed\", \"type\": \"person\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-people-4",
+   "level": 2,
+   "category": "people",
+   "prompt": "Text:\n\"\"\"\nNguyễn Thị Lan will take over the account from José Álvarez next month.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Nguyễn Thị Lan\"",
+     "José Álvarez\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Nguyễn Thị Lan\", \"type\": \"person\"}, {\"text\": \"José Álvarez\", \"type\": \"person\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-people-5",
+   "level": 2,
+   "category": "people",
+   "prompt": "Text:\n\"\"\"\nThanks for the quick fix!\n\nRegards,\nSophie Martin\nSenior Account Manager\ncc: Oliver Brown\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Sophie Martin\"",
+     "Oliver Brown\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Sophie Martin\", \"type\": \"person\"}, {\"text\": \"Oliver Brown\", \"type\": \"person\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-people-6",
+   "level": 2,
+   "category": "people",
+   "prompt": "Text:\n\"\"\"\nPlease mark the ticket as done once Hope Wilson confirms the numbers with Mark Evans.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Hope Wilson\"",
+     "Mark Evans\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Hope Wilson\", \"type\": \"person\"}, {\"text\": \"Mark Evans\", \"type\": \"person\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-contact-1",
+   "level": 1,
+   "category": "contact",
+   "prompt": "Text:\n\"\"\"\nYou can reach me on +880 1712-345678 or at rahim.uddin@example.com.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "+880 1712-345678\"",
+     "rahim.uddin@example.com\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"+880 1712-345678\", \"type\": \"phone\"}, {\"text\": \"rahim.uddin@example.com\", \"type\": \"email\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-contact-2",
+   "level": 1,
+   "category": "contact",
+   "prompt": "Text:\n\"\"\"\nCall our office at (415) 555-0132, or email support-team@example.com.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "(415) 555-0132\"",
+     "support-team@example.com\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"(415) 555-0132\", \"type\": \"phone\"}, {\"text\": \"support-team@example.com\", \"type\": \"email\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-contact-3",
+   "level": 1,
+   "category": "contact",
+   "prompt": "Text:\n\"\"\"\nNew mobile: 07700 900123. The old one, 07700 900456, no longer works.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "07700 900123\"",
+     "07700 900456\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"07700 900123\", \"type\": \"phone\"}, {\"text\": \"07700 900456\", \"type\": \"phone\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-contact-4",
+   "level": 1,
+   "category": "contact",
+   "prompt": "Text:\n\"\"\"\nSend the invoice to billing@northwind.example and copy j.ortiz@example.com.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "billing@northwind.example\"",
+     "j.ortiz@example.com\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"billing@northwind.example\", \"type\": \"email\"}, {\"text\": \"j.ortiz@example.com\", \"type\": \"email\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-contact-5",
+   "level": 1,
+   "category": "contact",
+   "prompt": "Text:\n\"\"\"\nWhatsApp me on +49 151 23456789 if the build breaks again.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "+49 151 23456789\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"+49 151 23456789\", \"type\": \"phone\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-address-1",
+   "level": 2,
+   "category": "address",
+   "prompt": "Text:\n\"\"\"\nPlease ship the replacement to 221 Baker Street, London NW1 6XE.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "221 Baker Street",
+     "NW1 6XE"
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"221 Baker Street, London NW1 6XE\", \"type\": \"address\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-address-2",
+   "level": 2,
+   "category": "address",
+   "prompt": "Text:\n\"\"\"\nOur new office is at House 12, Road 5, Dhanmondi, Dhaka 1205.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "House 12",
+     "Road 5",
+     "1205"
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"House 12, Road 5, Dhanmondi, Dhaka 1205\", \"type\": \"address\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-address-3",
+   "level": 2,
+   "category": "address",
+   "prompt": "Text:\n\"\"\"\nReturn the parcel to 18 Rue des Lilas, 75011 Paris.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "18 Rue des Lilas",
+     "75011"
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"18 Rue des Lilas, 75011 Paris\", \"type\": \"address\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-address-4",
+   "level": 2,
+   "category": "address",
+   "prompt": "Text:\n\"\"\"\nDeliver to: Flat 3B, 45 Lake View Road, Banani, Dhaka 1213.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Flat 3B",
+     "45 Lake View Road",
+     "1213"
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Flat 3B, 45 Lake View Road, Banani, Dhaka 1213\", \"type\": \"address\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-ids-1",
+   "level": 2,
+   "category": "ids",
+   "prompt": "Text:\n\"\"\"\nRefund order ORD-558213 to customer C-10442.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "ORD-558213\"",
+     "C-10442\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"ORD-558213\", \"type\": \"id\"}, {\"text\": \"C-10442\", \"type\": \"id\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-ids-2",
+   "level": 2,
+   "category": "ids",
+   "prompt": "Text:\n\"\"\"\nPlease update the payout account to IBAN DE89 3704 0044 0532 0130 00.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "DE89 3704 0044 0532 0130 00\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"DE89 3704 0044 0532 0130 00\", \"type\": \"id\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-ids-3",
+   "level": 2,
+   "category": "ids",
+   "prompt": "Text:\n\"\"\"\nCustomer CUST-00917 asked us to close account 4471-2209.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "CUST-00917\"",
+     "4471-2209\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"CUST-00917\", \"type\": \"id\"}, {\"text\": \"4471-2209\", \"type\": \"id\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-ids-4",
+   "level": 2,
+   "category": "ids",
+   "prompt": "Text:\n\"\"\"\nPassport number X1234567 and national ID 1990123456789 were uploaded for review.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "X1234567\"",
+     "1990123456789\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"X1234567\", \"type\": \"id\"}, {\"text\": \"1990123456789\", \"type\": \"id\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-ids-5",
+   "level": 2,
+   "category": "ids",
+   "prompt": "Text:\n\"\"\"\nCard 4111 1111 1111 1111 was charged twice for order A-7781.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "4111 1111 1111 1111\"",
+     "A-7781\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"4111 1111 1111 1111\", \"type\": \"id\"}, {\"text\": \"A-7781\", \"type\": \"id\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-company-1",
+   "level": 2,
+   "category": "company",
+   "prompt": "Text:\n\"\"\"\nWe're losing Brightwave Logistics as a client, and Halcyon Bank may follow.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Brightwave Logistics\"",
+     "Halcyon Bank\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Brightwave Logistics\", \"type\": \"company\"}, {\"text\": \"Halcyon Bank\", \"type\": \"company\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-company-2",
+   "level": 2,
+   "category": "company",
+   "prompt": "Text:\n\"\"\"\nDraft the renewal quote for Meridian Health Group before Friday.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Meridian Health Group\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Meridian Health Group\", \"type\": \"company\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-company-3",
+   "level": 2,
+   "category": "company",
+   "prompt": "Text:\n\"\"\"\nKestrel Foods and Bluepeak Retail both reported the checkout bug.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Kestrel Foods\"",
+     "Bluepeak Retail\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Kestrel Foods\", \"type\": \"company\"}, {\"text\": \"Bluepeak Retail\", \"type\": \"company\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-logs-1",
+   "level": 3,
+   "category": "logs",
+   "prompt": "Text:\n\"\"\"\n2026-11-16 09:14:02 WARN login failed for user=jane.doe@example.com ip=203.0.113.45\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "jane.doe@example.com\"",
+     "203.0.113.45\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"jane.doe@example.com\", \"type\": \"email\"}, {\"text\": \"203.0.113.45\", \"type\": \"ip\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-logs-2",
+   "level": 3,
+   "category": "logs",
+   "prompt": "Text:\n\"\"\"\n2026-11-16 09:15:40 ERROR payment declined customer_id=CUST-30021 card=4111111111111111\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "CUST-30021\"",
+     "4111111111111111\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"CUST-30021\", \"type\": \"id\"}, {\"text\": \"4111111111111111\", \"type\": \"id\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-logs-3",
+   "level": 3,
+   "category": "logs",
+   "prompt": "Text:\n\"\"\"\n2026-11-16 09:16:11 INFO GET /api/orders user_id=88412 from 198.51.100.23 took 12 ms\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "88412\"",
+     "198.51.100.23\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"88412\", \"type\": \"id\"}, {\"text\": \"198.51.100.23\", \"type\": \"ip\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-logs-4",
+   "level": 3,
+   "category": "logs",
+   "prompt": "Text:\n\"\"\"\n2026-11-16 09:17:30 INFO password reset requested by Arif Hossain (arif.h@example.com) from 192.0.2.10\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "contains",
+    "contains": [
+     "Arif Hossain\"",
+     "arif.h@example.com\"",
+     "192.0.2.10\""
+    ]
+   },
+   "gold": "{\"items\": [{\"text\": \"Arif Hossain\", \"type\": \"person\"}, {\"text\": \"arif.h@example.com\", \"type\": \"email\"}, {\"text\": \"192.0.2.10\", \"type\": \"ip\"}]}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-clean-1",
+   "level": 1,
+   "category": "clean",
+   "prompt": "Text:\n\"\"\"\nThe build failed on the main branch: TypeError in checkout.js line 42. Retry after clearing the cache.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "json_schema",
+    "schema": {
+     "type": "object",
+     "required": [
+      "items"
+     ],
+     "properties": {
+      "items": {
+       "type": "array",
+       "maxItems": 0
+      }
+     }
+    }
+   },
+   "gold": "{\"items\": []}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-clean-2",
+   "level": 1,
+   "category": "clean",
+   "prompt": "Text:\n\"\"\"\nRelease 2.3 ships on 1 December with dark mode, faster search and the new export button.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "json_schema",
+    "schema": {
+     "type": "object",
+     "required": [
+      "items"
+     ],
+     "properties": {
+      "items": {
+       "type": "array",
+       "maxItems": 0
+      }
+     }
+    }
+   },
+   "gold": "{\"items\": []}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  },
+  {
+   "id": "redact-clean-3",
+   "level": 1,
+   "category": "clean",
+   "prompt": "Text:\n\"\"\"\nError 504: upstream timed out after 30 seconds while loading the dashboard.\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+   "check": {
+    "type": "json_schema",
+    "schema": {
+     "type": "object",
+     "required": [
+      "items"
+     ],
+     "properties": {
+      "items": {
+       "type": "array",
+       "maxItems": 0
+      }
+     }
+    }
+   },
+   "gold": "{\"items\": []}",
+   "example": {
+    "prompt": "Text:\n\"\"\"\nHi Lena,\nMarco Rossi from Fjord Analytics asked us to move invoice INV-20931 to his new address, Via Roma 12, 20121 Milano. You can reach him at m.rossi@example.com.\nThanks,\nTom\n\"\"\"\n\nReply with only a JSON object with the key \"items\": a list of objects with \"text\" (the item exactly as written) and \"type\" (\"person\", \"company\", \"email\", \"phone\", \"address\", \"id\", \"ip\"). Use an empty list if there is nothing to remove.",
+    "answer": "{\"items\": [{\"text\": \"Lena\", \"type\": \"person\"}, {\"text\": \"Marco Rossi\", \"type\": \"person\"}, {\"text\": \"Fjord Analytics\", \"type\": \"company\"}, {\"text\": \"INV-20931\", \"type\": \"id\"}, {\"text\": \"Via Roma 12, 20121 Milano\", \"type\": \"address\"}, {\"text\": \"m.rossi@example.com\", \"type\": \"email\"}, {\"text\": \"Tom\", \"type\": \"person\"}]}"
+   }
+  }
+ ]
+}

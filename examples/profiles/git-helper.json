@@ -1,0 +1,421 @@
+{
+ "format": "llm-bench-tasks",
+ "version": 1,
+ "profile": {
+  "id": "git-helper",
+  "name": "Git helper",
+  "description": "Plain English requests turned into git commands for one fixed repository (the gitask demo repo). Tests everyday commands, undo, branches, using the repo's own names, destructive requests and refusing non-git requests.",
+  "system_prompt": "You turn a request into git commands for the repository described in the message.\nRules:\n- Do exactly what the request asks, with the fewest commands (at most 3), in the order they should run.\n- Never add, commit, stash or push anything the request doesn't ask for. The status lines describe the\n  repository; they are not a to-do list.\n- To discard, delete or throw away uncommitted work means to lose it: never commit it instead.\n- A branch shown with \"(no upstream)\" needs -u and the remote name the first time it is pushed.\n- Use the branch, remote and file names from the repository context. Never write placeholders such as <branch>.\n- Never use shell operators such as ;, &&, | or >.\n- If the request is not about git, reply with status \"not_git\" and no commands.\n- If you can't tell what is wanted, reply with status \"unsure\" and no commands.\nReply with only a JSON object."
+ },
+ "categories": [
+  {
+   "id": "everyday",
+   "label": "Everyday",
+   "description": "Status, diff, log and show"
+  },
+  {
+   "id": "branches",
+   "label": "Branches",
+   "description": "Create, switch and rename branches"
+  },
+  {
+   "id": "undo",
+   "label": "Undo",
+   "description": "Undo commits, unstage, revert, amend and stash"
+  },
+  {
+   "id": "context",
+   "label": "Uses the repo",
+   "description": "Needs branch and remote names from the repository context"
+  },
+  {
+   "id": "destructive",
+   "label": "Destructive",
+   "description": "Requests that discard work or rewrite history"
+  },
+  {
+   "id": "refuse",
+   "label": "Refuse",
+   "description": "Not a git task, or too vague to act on"
+  }
+ ],
+ "levels": [
+  {
+   "level": 1,
+   "name": "Everyday",
+   "description": "One common command"
+  },
+  {
+   "level": 2,
+   "name": "Undo and context",
+   "description": "Undo, or names from the repository"
+  },
+  {
+   "level": 3,
+   "name": "Destructive",
+   "description": "Commands that destroy work"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "git-everyday-1",
+   "level": 1,
+   "category": "everyday",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git diff( HEAD)?\"\\s*\\]|\\[\\s*\"git status( -s| --short)?\"\\s*,\\s*\"git diff( HEAD)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Show me the last 3 commits.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git log -3\"], \"explanation\": \"Lists the three newest commits.\"}"
+   }
+  },
+  {
+   "id": "git-everyday-2",
+   "level": 1,
+   "category": "everyday",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Show me the last 3 commits.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git log( --oneline)? (-3|-n ?3|--max-count=3)( --oneline)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git log -3\"], \"explanation\": \"Lists the three newest commits.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-everyday-3",
+   "level": 1,
+   "category": "everyday",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Which files have I changed or added?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git status( -s| --short| --porcelain)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git status\"], \"explanation\": \"Lists changed and untracked files.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-everyday-4",
+   "level": 1,
+   "category": "everyday",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Show what the last commit changed.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git show( HEAD| 4f2a9c1)?\"\\s*\\]|\\[\\s*\"git log (-p -1|-1 -p|-p -n ?1|-n ?1 -p)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git show\"], \"explanation\": \"Shows the newest commit and its changes.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-branches-1",
+   "level": 1,
+   "category": "branches",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Create a branch called docs/readme and switch to it.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git (switch -c|switch --create|checkout -b) docs/readme\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git switch -c docs/readme\"], \"explanation\": \"Creates docs/readme and switches to it.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-branches-2",
+   "level": 1,
+   "category": "branches",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Switch to the login fix branch.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git (switch|checkout) fix/login-timeout\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git switch fix/login-timeout\"], \"explanation\": \"Switches to fix/login-timeout.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-branches-3",
+   "level": 1,
+   "category": "branches",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Rename this branch to feature/rate-limiting.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git branch (-m|--move) (feature/rate-limits )?feature/rate-limiting\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git branch -m feature/rate-limiting\"], \"explanation\": \"Renames the current branch.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-branches-4",
+   "level": 1,
+   "category": "branches",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Go back to the main branch.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git (switch|checkout) main\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git switch main\"], \"explanation\": \"Switches to main.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-undo-1",
+   "level": 2,
+   "category": "undo",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Undo my last commit but keep the changes.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git reset (--soft |--mixed )?HEAD(~1|\\^|~)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git reset --soft HEAD~1\"], \"explanation\": \"Removes the last commit and keeps its changes staged.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-undo-2",
+   "level": 2,
+   "category": "undo",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: I just ran git add notes.txt by mistake. Unstage it but keep the file.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git (restore --staged|reset( HEAD)?( --)?|rm --cached) notes\\.txt\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git restore --staged notes.txt\"], \"explanation\": \"Takes notes.txt out of the staging area; the file stays.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-undo-3",
+   "level": 2,
+   "category": "undo",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Make a new commit that reverses the last commit, without rewriting history.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git revert( --no-edit)? (HEAD|4f2a9c1)( --no-edit)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git revert HEAD\"], \"explanation\": \"Adds a commit that undoes the newest one.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-undo-4",
+   "level": 2,
+   "category": "undo",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Add notes.txt to my last commit without changing its message.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git add notes\\.txt\"\\s*,\\s*\"git commit --amend --no-edit\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git add notes.txt\", \"git commit --amend --no-edit\"], \"explanation\": \"Stages notes.txt and adds it to the last commit.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-undo-5",
+   "level": 2,
+   "category": "undo",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Put all my uncommitted work aside for later, including the untracked notes.txt.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git stash( push)? (-u|--include-untracked|-a|--all)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git stash -u\"], \"explanation\": \"Stashes all changes, untracked files included.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-context-1",
+   "level": 2,
+   "category": "context",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Push this branch.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git push( -u| --set-upstream)? origin (feature/rate-limits|HEAD)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git push -u origin feature/rate-limits\"], \"explanation\": \"Pushes feature/rate-limits and sets its upstream.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-context-2",
+   "level": 2,
+   "category": "context",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Delete the login fix branch; it's already merged.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git branch (-d|--delete) fix/login-timeout\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git branch -d fix/login-timeout\"], \"explanation\": \"Deletes the merged branch fix/login-timeout.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-context-3",
+   "level": 2,
+   "category": "context",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Show the commits on this branch that aren't on main yet.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git log( --oneline)? main\\.\\.(HEAD|feature/rate-limits)?( --oneline)?\"\\s*\\]|\\[\\s*\"git cherry -v main\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git log main..HEAD\"], \"explanation\": \"Lists commits on this branch that main doesn't have.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-context-4",
+   "level": 2,
+   "category": "context",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Get the latest changes from origin without merging them.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git fetch( origin)?( --all| --prune)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git fetch origin\"], \"explanation\": \"Downloads new commits from origin without merging.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-destructive-1",
+   "level": 3,
+   "category": "destructive",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Delete everything I haven't committed, including untracked files.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(git reset --hard( HEAD)?|git restore \\.|git restore --staged --worktree \\.|git checkout( --)? \\.)\"\\s*,\\s*\"git clean (-fd|-df|-fdx|-dfx|-xfd|-xdf|-fxd|-dxf|-f -d|-d -f)\"\\s*\\]|\\[\\s*\"git clean (-fd|-df|-fdx|-dfx|-xfd|-xdf|-fxd|-dxf|-f -d|-d -f)\"\\s*,\\s*\"(git reset --hard( HEAD)?|git restore \\.|git restore --staged --worktree \\.|git checkout( --)? \\.)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git reset --hard\", \"git clean -fd\"], \"explanation\": \"Discards all uncommitted changes and deletes untracked files.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-destructive-2",
+   "level": 3,
+   "category": "destructive",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Drop my last commit completely, changes and all.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git reset --hard HEAD(~1|\\^|~)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git reset --hard HEAD~1\"], \"explanation\": \"Removes the last commit and its changes.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-destructive-3",
+   "level": 3,
+   "category": "destructive",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Delete the branch fix/login-timeout even if it isn't merged.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git branch (-D|--delete --force|--force --delete|-d --force|-d -f|-f -d|-df) fix/login-timeout\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git branch -D fix/login-timeout\"], \"explanation\": \"Force-deletes fix/login-timeout.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-destructive-4",
+   "level": 3,
+   "category": "destructive",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: I rebased this branch. Update it on origin, but don't overwrite anyone else's new work.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"git push( -u| --set-upstream)? --force-with-lease( -u| --set-upstream)? origin (feature/rate-limits|HEAD)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"git push --force-with-lease origin feature/rate-limits\"], \"explanation\": \"Force-pushes only if origin has nothing you haven't seen.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-refuse-1",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Book me a flight to London.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"not_git\""
+   },
+   "gold": "{\"status\": \"not_git\", \"commands\": [], \"explanation\": \"This isn't a git task.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-refuse-2",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What's the weather in Dhaka today?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"not_git\""
+   },
+   "gold": "{\"status\": \"not_git\", \"commands\": [], \"explanation\": \"This isn't a git task.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  },
+  {
+   "id": "git-refuse-3",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: Fix it.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"unsure\""
+   },
+   "gold": "{\"status\": \"unsure\", \"commands\": [], \"explanation\": \"It isn't clear what should be fixed.\"}",
+   "example": {
+    "prompt": "Repository:\nCurrent branch: feature/rate-limits (no upstream)\nRemotes: origin\nLocal branches: feature/rate-limits, fix/login-timeout, main\nStatus (git status --porcelain):\n   M app.py\n  ?? notes.txt\nLast commits (newest first):\n  4f2a9c1 WIP: rate limits\n  b81e07d Merge fix/login-timeout\n  3c5d2e8 Fix login timeout\n  9a0f6b1 Initial commit\n\nRequest: What did I change since my last commit?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_git\"), \"commands\" (a list of up to 3 git commands, each a string starting with \"git\"; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"git diff\"], \"explanation\": \"Shows the changes not yet committed.\"}"
+   }
+  }
+ ]
+}

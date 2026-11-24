@@ -1,0 +1,61 @@
+key,summary,type,status,priority,component,assignee,story_points,sprint,created,resolved
+TCK-101,Payments: pay with a wallet,Story,Done,Low,Payments,Sam,5,13,2026-08-07,2026-08-20
+TCK-102,Search: load-test the endpoint,Task,Done,Medium,Search,Omar,2,13,2026-08-10,2026-08-15
+TCK-103,Payments: load-test the endpoint,Task,Done,Medium,Payments,Lena,1,13,2026-08-11,2026-08-19
+TCK-104,Search: pay with a wallet,Story,In Progress,Low,Search,Lena,1,13,2026-08-13,
+TCK-105,Checkout: rotate API keys,Task,Done,Medium,Checkout,Rahim,3,13,2026-08-16,2026-09-30
+TCK-106,Search: add latency metrics,Task,Done,Medium,Search,Mira,8,13,2026-08-23,2026-08-25
+TCK-107,Login: add latency metrics,Task,Done,Medium,Login,Sam,5,13,2026-08-26,2026-09-03
+TCK-108,Login: clean up the logs,Task,To Do,Medium,Login,Omar,2,13,2026-08-27,
+TCK-109,Payments: save the cart for later,Story,Done,Low,Payments,Omar,2,13,2026-08-28,2026-09-06
+TCK-110,Search: pay with a wallet,Story,Done,Low,Search,Rahim,3,13,2026-08-30,2026-09-18
+TCK-111,Login: remember this device,Story,Done,Low,Login,Mira,8,13,2026-09-01,2026-09-06
+TCK-112,Payments: total shows the wrong currency,Bug,Done,High,Payments,Mira,8,13,2026-09-04,2026-09-20
+TCK-113,Checkout: receipt email missing,Bug,Done,High,Checkout,Omar,2,13,2026-09-06,2026-09-15
+TCK-114,Checkout: show order history,Story,Done,Low,Checkout,Sam,5,13,2026-09-07,2026-09-15
+TCK-115,Payments: load-test the endpoint,Task,In Progress,High,Payments,Rahim,3,13,2026-09-12,
+TCK-116,Search: session expires too early,Bug,Done,High,Search,Sam,5,13,2026-09-13,2026-09-29
+TCK-117,Checkout: invoice download,Story,Done,Low,Checkout,Lena,1,13,2026-09-20,2026-09-22
+TCK-118,Login: receipt email missing,Bug,Done,High,Login,Rahim,3,13,2026-09-22,2026-10-06
+TCK-119,Login: filter resets on back,Bug,Done,High,Login,Lena,1,13,2026-09-24,2026-09-26
+TCK-120,Payments: refund stuck in pending,Bug,To Do,Low,Payments,Lena,1,14,2026-09-26,
+TCK-121,Login: invoice download,Story,Done,Medium,Login,Rahim,8,14,2026-09-27,2026-10-05
+TCK-122,Payments: duplicate charge on retry,Bug,To Do,High,Payments,Omar,2,14,2026-09-28,
+TCK-123,Login: show order history,Story,In Progress,Medium,Login,Mira,5,14,2026-09-29,
+TCK-124,Checkout: total shows the wrong currency,Bug,To Do,Low,Checkout,Rahim,1,14,2026-09-30,
+TCK-125,Payments: duplicate charge on retry,Bug,Done,Low,Payments,Mira,3,14,2026-10-01,2026-10-19
+TCK-126,Checkout: save the cart for later,Story,Done,Medium,Checkout,Lena,8,14,2026-10-02,2026-10-13
+TCK-127,Payments: write the runbook,Task,Done,High,Payments,Rahim,5,14,2026-10-03,2026-10-07
+TCK-128,Payments: show order history,Story,Done,Medium,Payments,Omar,8,14,2026-10-04,2026-10-06
+TCK-129,Search: filter resets on back,Bug,Done,Low,Search,Omar,5,14,2026-10-05,2026-10-25
+TCK-130,Checkout: save the cart for later,Story,In Progress,Medium,Checkout,Omar,3,14,2026-10-06,
+TCK-131,Search: search suggestions,Story,Done,Medium,Search,Sam,3,14,2026-10-07,2026-10-19
+TCK-132,Search: clean up the logs,Task,Done,High,Search,Lena,8,14,2026-10-08,2026-10-12
+TCK-133,Search: receipt email missing,Bug,To Do,Low,Search,Rahim,2,14,2026-10-10,
+TCK-134,Search: clean up the logs,Task,In Progress,Medium,Search,Sam,3,14,2026-10-12,
+TCK-135,Checkout: write the runbook,Task,Done,High,Checkout,Omar,5,14,2026-10-13,2026-10-17
+TCK-136,Checkout: session expires too early,Bug,In Progress,Medium,Checkout,Omar,3,14,2026-10-14,
+TCK-137,Checkout: pay with a wallet,Story,In Progress,Medium,Checkout,Rahim,2,14,2026-10-15,
+TCK-138,Payments: refund stuck in pending,Bug,In Progress,Medium,Payments,Sam,3,14,2026-10-18,
+TCK-139,Checkout: no results for accented words,Bug,To Do,High,Checkout,Lena,2,14,2026-10-19,
+TCK-140,Login: timeout on submit,Bug,To Do,High,Login,Sam,1,14,2026-10-20,
+TCK-141,Checkout: timeout on submit,Bug,Done,Low,Checkout,Sam,8,14,2026-10-22,2026-11-03
+TCK-142,Login: receipt email missing,Bug,Done,Low,Login,Lena,5,14,2026-10-23,2026-11-04
+TCK-143,Payments: rotate API keys,Task,In Progress,Medium,Payments,Lena,2,14,2026-10-24,
+TCK-144,Login: rotate API keys,Task,Done,High,Login,Mira,5,14,2026-10-25,2026-10-28
+TCK-145,Checkout: show order history,Story,To Do,Low,Checkout,Lena,5,15,2026-10-26,
+TCK-146,Checkout: card form loses focus,Bug,In Progress,Low,Checkout,Lena,1,15,2026-10-27,
+TCK-147,Checkout: card form loses focus,Bug,To Do,High,Checkout,Omar,1,15,2026-10-29,
+TCK-148,Login: remember this device,Story,To Do,Medium,Login,Rahim,1,15,2026-10-30,
+TCK-149,Payments: write the runbook,Task,In Progress,Medium,Payments,Mira,3,15,2026-10-31,
+TCK-150,Payments: spinner never stops,Bug,In Progress,High,Payments,Rahim,2,15,2026-11-01,
+TCK-151,Checkout: duplicate charge on retry,Bug,To Do,Medium,Checkout,Omar,3,15,2026-11-02,
+TCK-152,Search: card form loses focus,Bug,In Progress,Medium,Search,Omar,3,15,2026-11-03,
+TCK-153,Login: pay with a wallet,Story,To Do,High,Login,Sam,2,15,2026-11-04,
+TCK-154,Login: no results for accented words,Bug,In Progress,Low,Login,Mira,2,15,2026-11-05,
+TCK-155,Checkout: invoice download,Story,To Do,High,Checkout,Mira,3,15,2026-11-06,
+TCK-156,Search: duplicate charge on retry,Bug,To Do,Medium,Search,Lena,1,15,2026-11-08,
+TCK-157,Payments: update the SDK,Task,In Progress,Low,Payments,Sam,2,15,2026-11-10,
+TCK-158,Payments: receipt email missing,Bug,To Do,Medium,Payments,Mira,3,15,2026-11-11,
+TCK-159,Checkout: total shows the wrong currency,Bug,In Progress,High,Checkout,Sam,2,15,2026-11-12,
+TCK-160,Search: add latency metrics,Task,In Progress,High,Search,Omar,8,15,2026-11-14,
