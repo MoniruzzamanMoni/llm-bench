@@ -7,6 +7,9 @@ the second focus; [real-tasks.md](real-tasks.md) §2 explains why.
 
 This file maps each slide to what the app must show, so the app work follows from the talk.
 
+The three live demo apps (`gitask`, `ask` and `redact`) are planned in [example-projects.md](example-projects.md) and
+built in [examples/apps/](../examples/apps/README.md). The slides don't cover them yet.
+
 **Status**
 
 | Mark | Meaning |

@@ -117,6 +117,8 @@ good answers.
 5. ✅ `contains`, `numeric`, `one_of`, `json_schema` checks
 6. ✅ Recommendation card with model-size, time and accuracy limits, plus the Pareto front
 7. ✅ Three real profiles for the presentation, in `examples/profiles/`
+8. ✅ Three live demo apps for the talk (`gitask`, `ask`, `redact`), each with its own task set, in `examples/apps/`
+   ([plan](example-projects.md))
 
 **Next (weeks 3–5): real-world depth**
 - Task templates (M)
