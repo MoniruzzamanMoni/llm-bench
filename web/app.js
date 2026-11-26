@@ -3277,7 +3277,7 @@
     box.append(tile({ icon: "info", title: "Help text", sub: "Explain each chart and table (?)", end: sw, onclick: () => { sw.checked = !sw.checked; toggleHelp(); } }));
     box.append(tile({ icon: "search", title: "Go to anything", sub: "Search cards, benches, models and tasks (⌘K)", onclick: openPalette }));
     if (!STATIC) box.append(tile({ icon: "layers", title: "Import run files", sub: "This app's run files, or bench-*.json from the Local AI Workbench", onclick: () => $("#import-file").click() }));
-    box.append(tile({ icon: "grid", title: "Print the result", sub: "Every tab of the open result, on paper or as a PDF", onclick: () => print() }));
+    box.append(tile({ icon: "grid", title: "Print the result", sub: "Every tab of the open result, on paper or as a PDF", onclick: printResult }));
     box.append(tile({ icon: "info", title: "About", sub: STATIC
       ? `Standalone report · generated ${STATIC.generated ? new Date(STATIC.generated).toLocaleString() : ""} · ${STATIC.runs.length} runs. Nothing is sent anywhere.`
       : `Runs are saved in ${(state.info && state.info.results_dir) || "results/"}. Everything runs on this machine.` }));
@@ -3303,6 +3303,11 @@
     const on = !document.documentElement.classList.contains("show-help");
     document.documentElement.classList.toggle("show-help", on);
     store.set("help", on);
+  }
+  // print every tab of the result: open its card first, so the charts are drawn at full size
+  function printResult() {
+    if (top() !== "result") openCard("result");
+    requestAnimationFrame(() => requestAnimationFrame(() => print()));
   }
   function toast(msg) {
     const t = h("div", { class: "toast", role: "status" }, msg);
@@ -3359,7 +3364,7 @@
     add(state.stage ? "Leave Stage mode" : "Stage mode", "Action · S", "display", () => setStage(!state.stage));
     add(`Switch to the ${dark ? "light" : "dark"} theme`, "Action", dark ? "sun" : "moon", () => { const v = dark ? "light" : "dark"; store.set("theme", v); applyTheme(v); });
     add((document.documentElement.classList.contains("show-help") ? "Hide" : "Show") + " the help text", "Action · ?", "info", toggleHelp);
-    add("Print the result", "Action", "grid", () => print());
+    add("Print the result", "Action", "grid", printResult);
     if (MODEL && MODEL.results.length) {
       for (const c of CONFIGS) add((state.compare.includes(c.key) ? "Stop comparing " : "Compare ") + cfgLabel(c, true), pct(c.stats.acc), "bars", () => toggleCompare(c.key));
       for (const id of MODEL.tasks.keys()) add("Answers to " + id, "Task", "grid", () => {
@@ -3480,7 +3485,7 @@
         if (!ids.length) { alert("Tick at least one run in Custom view, or open one."); return; }
         location.href = "/api/report?ids=" + ids.join(",");
       }],
-      ["Print the open result", () => print()],
+      ["Print the open result", printResult],
     ], "runs");
     const ql = $("#quicklook");
     ql.addEventListener("keydown", (e) => {
@@ -3491,7 +3496,11 @@
     document.addEventListener("keydown", onKey);
     addEventListener("hashchange", () => { if (location.hash.slice(1) !== routeOf(top())) go(location.hash.slice(1)); });
     // print every result tab: draw them all first, so no chart is 0 × 0
-    addEventListener("beforeprint", () => { document.documentElement.classList.add("print-all"); if (MODEL) { chartDefaults(); renderScreen(); } });
+    addEventListener("beforeprint", () => {
+      document.documentElement.classList.add("print-all");
+      if (top() !== "result") openCard("result"); // draws every tab, since print-all is set
+      else if (MODEL) { chartDefaults(); renderScreen(); }
+    });
     addEventListener("afterprint", () => { document.documentElement.classList.remove("print-all"); if (top() === "result") renderDashboard(); });
 
     if (STATIC) {
