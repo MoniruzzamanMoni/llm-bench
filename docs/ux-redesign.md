@@ -9,7 +9,16 @@ A plan for a new look and flow for the llm-bench dashboard:
 It also turns the live demo on slide 6 of the talk ([talk-outline.md](talk-outline.md)) into a straight path through
 the app.
 
-**Status: plan.** Nothing is built yet.
+**Status: built on the `feature/ux-redesign` branch, not merged.** All five phases are in, in one pass. Where the
+build differs from this plan:
+
+- **Screen changes:** a CSS fade and slide instead of the View Transitions API. It works in every browser and doesn't
+  fight the chart animations.
+- **Count-up:** only on the pick's pass rate, not on the tiles or the live lanes.
+- **Quick Look:** opens on click; Space on a selected cell isn't wired.
+- **Model builds in History:** shown as a tooltip on the models line, not a popover.
+- **Not yet updated:** the README, the talk outline (slide 6 steps) and `examples/apps/README.md` still name the
+  old tabs (Saved runs, Tasks → New profile…, Prompt for AI).
 
 **Scope:** the dashboard in `web/` and the offline HTML report, which runs the same code. The three demo apps in
 [examples/apps/](../examples/apps/README.md) stay terminal apps.

@@ -33,7 +33,7 @@
         else el.setAttribute(k, v === true ? "" : v);
       }
     }
-    for (const kid of kids.flat()) {
+    for (const kid of kids.flat(Infinity)) {
       if (kid == null || kid === false) continue;
       el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
     }
@@ -59,6 +59,51 @@
     const type = res.headers.get("content-type") || "";
     return type.includes("json") ? res.json() : res.text();
   }
+  // ---------------------------------------------------------------- icons (thin strokes, like SF Symbols)
+  const ICONS = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    star: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/>',
+    bars: '<path d="M4 6.5h11M4 12h16M4 17.5h7"/>',
+    radar: '<path d="M12 3.5l7.5 4.3v8.4L12 20.5l-7.5-4.3V7.8z"/><path d="M12 8.5l3.5 2v3.2L12 15.7l-3.5-2v-3.2z"/>',
+    trend: '<path d="M4 7l5.5 5.5 3.5-3.5L20 16"/><path d="M20 11v5h-5"/>',
+    gauge: '<path d="M4.5 17a7.5 7.5 0 1 1 15 0"/><path d="M12 17l3.5-5"/>',
+    sliders: '<path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/>',
+    grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+    list: '<path d="M9.5 7h10M9.5 12h10M9.5 17h10"/><path d="M5 7h.01M5 12h.01M5 17h.01" stroke-width="2.6"/>',
+    sidebar: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M9.5 5v14"/>',
+    filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.9h.01" stroke-width="2.4"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+    moon: '<path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/>',
+    sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M3 12h2M19 12h2M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+    display: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/>',
+    chevron: '<path d="M7 10l5 5 5-5"/>',
+    more: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.8"/>',
+  };
+  function icon(name) {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.7",
+      "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
+    s.innerHTML = ICONS[name] || "";
+    return s;
+  }
+  const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // the results screens: one question each
+  const SCREENS = [
+    { id: "pick", label: "Pick", title: "Which model should I use?", icon: "star", compare: false },
+    { id: "ranking", label: "Ranking", title: "How do they rank?", icon: "bars", compare: true },
+    { id: "strengths", label: "Strengths", title: "What is each one good at?", icon: "radar", compare: true },
+    { id: "breakdown", label: "Breakdown", title: "Where does it break down?", icon: "trend", compare: true },
+    { id: "speed", label: "Speed", title: "What does accuracy cost in time?", icon: "gauge", compare: true },
+    { id: "levers", label: "Levers", title: "Do thinking and examples help?", icon: "sliders", compare: false },
+    { id: "answers", label: "Answers", title: "What did they actually answer?", icon: "grid", compare: true },
+  ];
+  // Stage mode steps through the screens in the order of the talk's live demo (slide 6)
+  const STAGE_ORDER = ["ranking", "strengths", "pick", "answers"];
+
   // Wilson score interval: a 95% range for a pass rate of p out of n. It stays
   // inside 0–100% and is honest for small n (9/10 → 60–98%).
   function wilson(p, n, z = 1.96) {
@@ -102,7 +147,11 @@
 
   // ---------------------------------------------------------------- state
   var state = { // var: applyCategories may run before this line is reached
-    view: "dashboard",
+    view: "results",
+    screen: SCREENS.some((s) => s.id === store.get("screen", "pick")) ? store.get("screen", "pick") : "pick",
+    stage: false,               // Stage mode: larger, calmer, arrow keys step through STAGE_ORDER
+    lanes: null,                // live run: configuration -> answers so far
+    showLive: false,            // keep the live view after a run ends, until "New run"
     runsMeta: [],               // list from the server
     loaded: new Map(),          // runId -> full run file
     selectedRuns: new Set(store.get("selectedRuns", [])),
@@ -286,7 +335,7 @@
   function chartDefaults() {
     if (!window.Chart) return;
     Chart.defaults.font.family = css("--font") || "system-ui";
-    Chart.defaults.font.size = 12;
+    Chart.defaults.font.size = state.stage ? 16 : 13;
     Chart.defaults.color = css("--ink-2");
     Chart.defaults.borderColor = css("--grid");
     Chart.defaults.animation = { duration: 250 };
@@ -298,6 +347,7 @@
     Chart.defaults.plugins.tooltip.boxPadding = 4;
     Chart.defaults.plugins.legend.labels.usePointStyle = true;
     Chart.defaults.plugins.legend.labels.boxWidth = 8;
+    Chart.defaults.plugins.legend.labels.boxHeight = 8; // the legend dots' size
   }
   function draw(id, config) {
     if (!window.Chart) return;
@@ -317,23 +367,43 @@
   let MODEL = null;
   let CONFIGS = [];
 
+  let ROWS = [];
+  // each screen draws only when shown: charts in hidden screens would measure 0 × 0
+  const SCREEN_RENDER = {
+    pick: () => { renderRecommendation(); renderKpis(ROWS); },
+    ranking: () => renderLeaderboard(),
+    strengths: () => { renderCatHeat(); renderRadar(); },
+    breakdown: () => { renderLevels(); renderFocus(); },
+    speed: () => { renderScatter(); renderSpeed(); },
+    levers: () => renderEffects(ROWS),
+    answers: () => { renderMatrix(ROWS); renderExplorer(ROWS); },
+  };
+
   function renderDashboard() {
     if (!MODEL) MODEL = buildModel();
     const empty = $("#dash-empty"), body = $("#dash-body");
     renderFilters();
+    renderScopeButton();
     if (!MODEL.results.length) {
       body.hidden = true; empty.hidden = false;
-      empty.innerHTML = STATIC
-        ? "This report contains no results."
-        : "No runs selected yet. Start one under <b>New run</b>, or pick saved runs under <b>Saved runs</b>.";
+      renderWelcome();
+      $("#compare-chips").innerHTML = "";
+      $("#dash-warn").hidden = true;
+      renderFilterTokens();
+      syncSubbar();
+      if (POP.refresh) POP.refresh();
       return;
     }
     empty.hidden = true; body.hidden = false;
     const warn = $("#dash-warn");
     const changed = (MODEL.changed || []).filter((p) => state.filters.profile === "__all" || p === state.filters.profile);
     warn.hidden = !changed.length;
-    warn.textContent = changed.length ? `The selected runs used different versions of the ${changed.map(profileLabel).join(", ")} task set${changed.length > 1 ? "s" : ""} (tasks were edited between runs). Compare with care, or turn on “Common tasks only”.` : "";
+    warn.innerHTML = "";
+    if (changed.length) warn.append(h("span", null, `The selected runs used different versions of the ${changed.map(profileLabel).join(", ")} task set${changed.length > 1 ? "s" : ""} (tasks were edited between runs). Compare with care.`),
+      state.filters.common ? null : h("button", { type: "button", onclick: () => { state.filters.common = true; rerender(); } }, "Common tasks only"));
     const rows = filtered(MODEL);
+    ROWS = rows;
+    MATRIX = null; // rebuilt by the task matrix
     CONFIGS = configsOf(rows);
     // keep the comparison valid
     const keys = new Set(CONFIGS.map((c) => c.key));
@@ -344,22 +414,133 @@
       const most = Math.max(...CONFIGS.map((c) => c.stats.attempted));
       for (const c of CONFIGS.filter((x) => x.stats.attempted >= most / 2).slice(0, 4)) { state.compare.push(c.key); slotFor(c.key); }
     }
-    if (!state.focus || !keys.has(state.focus)) state.focus = CONFIGS[0] && CONFIGS[0].key;
+    if (!state.focus || !keys.has(state.focus)) state.focus = state.compare[0] || (CONFIGS[0] && CONFIGS[0].key);
 
     chartDefaults();
-    renderKpis(rows);
-    renderLeaderboard();
-    renderRecommendation();
     renderCompareChips();
-    renderRadar();
-    renderLevels();
-    renderScatter();
-    renderSpeed();
-    renderCatHeat();
-    renderFocus();
-    renderEffects(rows);
-    renderMatrix(rows);
-    renderExplorer(rows);
+    renderFilterTokens();
+    renderScreen();
+    if (POP.refresh) POP.refresh();
+  }
+  function renderScreen() {
+    for (const s of $$(".screen")) s.classList.toggle("active", s.dataset.screen === state.screen);
+    syncSubbar();
+    if (!MODEL || !MODEL.results.length) return;
+    if (document.documentElement.classList.contains("print-all")) Object.values(SCREEN_RENDER).forEach((f) => f());
+    else SCREEN_RENDER[state.screen]();
+  }
+  function syncSubbar() {
+    const res = state.view === "results" && MODEL && MODEL.results.length > 0;
+    const scr = SCREENS.find((s) => s.id === state.screen) || {};
+    $("#subbar").hidden = state.view !== "results";
+    $("#compare-chips").hidden = !(res && scr.compare);
+    $("#filter-tokens").hidden = !res;
+  }
+
+  // first launch, or no runs ticked: the three steps of the flow
+  function renderWelcome() {
+    const box = $("#dash-empty");
+    box.innerHTML = "";
+    if (STATIC) { box.append(h("h1", null, "This report contains no results.")); return; }
+    const hasRuns = state.runsMeta.length > 0;
+    const step = (n, title, text, label, onclick) => h("div", { class: "card welcome-step" }, h("div", { class: "n" }, "Step " + n), h("h3", null, title),
+      h("p", null, text), h("button", { type: "button", class: onclick ? (n === 1 && !hasRuns ? "primary" : "") : "", disabled: !onclick, onclick }, label));
+    box.append(h("h1", null, "Find the model that’s good enough for your task"),
+      h("p", { class: "sub" }, hasRuns ? "No runs are ticked. Choose some in History, or start a new run." : "Three steps, all on this machine."),
+      h("div", { class: "welcome-steps" },
+        step(1, "Describe", "Pick a task set, or create one and let an AI draft tasks that you check before importing.", "Open task sets", () => go("tasks/" + lib.profile)),
+        step(2, "Run", "Tick local or free cloud models. Every answer is saved as it arrives.", "New run", () => go("run")),
+        step(3, "Decide", "See the smallest model that meets your limits on size, time and pass rate.", hasRuns ? "Choose runs" : "Needs a run first", hasRuns ? () => go("history") : null)));
+  }
+
+  // active filters as removable tokens next to the compare strip
+  function renderFilterTokens() {
+    const box = $("#filter-tokens");
+    box.innerHTML = "";
+    const f = state.filters, toks = [];
+    if (f.scoring === "lenient") toks.push(["Lenient scoring", () => { f.scoring = "strict"; store.set("scoring", "strict"); MODEL = null; }]);
+    if (f.levels.size) toks.push([levelSpan([...f.levels].sort((a, b) => a - b)), () => f.levels.clear()]);
+    if (f.modes.size) toks.push(["Thinking " + [...f.modes].join(", "), () => f.modes.clear()]);
+    if (f.variants.size) toks.push([[...f.variants].join(", ") + " prompt", () => f.variants.clear()]);
+    if (f.cats.size < CATS.length) toks.push([f.cats.size <= 2 ? [...f.cats].map((c) => CAT_LABEL[c] || c).join(", ") : `${f.cats.size} categories`, () => CATS.forEach((c) => f.cats.add(c))]);
+    if (f.common) toks.push(["Common tasks only", () => { f.common = false; }]);
+    for (const [label, clear] of toks) box.append(h("span", { class: "token" }, label,
+      h("button", { type: "button", title: "Remove this filter", "aria-label": "Remove filter " + label, onclick: () => { clear(); rerender(); } }, "×")));
+    const badge = $("#filters-count");
+    badge.hidden = !toks.length;
+    badge.textContent = toks.length;
+  }
+
+  // ---------------------------------------------------------------- popovers
+  // One popover at a time. "Outside" is decided on pointerdown, before a click re-renders the
+  // popover's content (a detached target would otherwise look like an outside click).
+  const POP = { el: null, anchor: null, refresh: null, kind: "" };
+  function openPop(el, anchor, render, kind) {
+    if (POP.el === el && POP.kind === kind) { closePop(); return; }
+    closePop();
+    Object.assign(POP, { el, anchor, refresh: render || null, kind: kind || "" });
+    if (render) render();
+    el.hidden = false;
+    anchor.setAttribute("aria-expanded", "true");
+    placePop();
+  }
+  function placePop() {
+    const el = POP.el, a = POP.anchor;
+    if (!el || !a || !a.isConnected) return;
+    const r = a.getBoundingClientRect();
+    el.style.maxHeight = Math.max(160, innerHeight - r.bottom - 24) + "px";
+    el.style.top = r.bottom + 8 + "px";
+    el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + "px";
+  }
+  function closePop() {
+    if (!POP.el) return;
+    POP.el.hidden = true;
+    if (POP.anchor) POP.anchor.setAttribute("aria-expanded", "false");
+    Object.assign(POP, { el: null, anchor: null, refresh: null, kind: "" });
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (!POP.el) return;
+    if (POP.el.contains(e.target) || (POP.anchor && POP.anchor.isConnected && POP.anchor.contains(e.target))) return;
+    closePop();
+  }, true);
+  addEventListener("resize", placePop);
+  addEventListener("scroll", placePop, { passive: true });
+
+  // scope: which task set and which runs the results show
+  function renderScopeButton() {
+    const b = $("#scope-btn");
+    const f = state.filters, n = MODEL ? MODEL.runs.length : 0;
+    b.innerHTML = "";
+    b.append(h("span", null, f.profile === "__all" ? "All task sets" : profileLabel(f.profile)), h("span", { class: "scope-n" }, ` · ${n} run${n === 1 ? "" : "s"}`), icon("chevron"));
+  }
+  function setProfile(p) {
+    state.filters.profile = p; state.compare = []; state.slots.clear();
+    state.explorer.config = ""; state.matrixSel = null; // their picks may not exist in another task set
+    rerender();
+  }
+  function renderScopePop() {
+    const pop = $("#scope-pop");
+    pop.innerHTML = "";
+    const f = state.filters;
+    const profs = MODEL ? MODEL.profiles : [];
+    const runsOf = (p) => MODEL.runs.filter((run) => (run.results || []).some((r) => (r.profile && r.profile !== "default" ? r.profile : "default") === p)).length;
+    const radio = (value, label, sub) => h("label", { class: "pop-item" },
+      h("input", { type: "radio", name: "scope-prof", checked: f.profile === value, onchange: () => setProfile(value) }),
+      h("span", { class: "grow" }, label), sub ? h("span", { class: "muted small" }, sub) : null);
+    if (profs.length) pop.append(h("div", { class: "pop-section" }, h("div", { class: "pop-label" }, "Task set"),
+      h("div", { class: "pop-list" }, profs.map((p) => radio(p, profileLabel(p), `${runsOf(p)} run${runsOf(p) === 1 ? "" : "s"}`)),
+        profs.length > 1 ? radio("__all", "All, side by side", "rates not comparable") : null)));
+    const runs = state.runsMeta.filter((r) => r.status !== "running");
+    pop.append(h("div", { class: "pop-section" }, h("div", { class: "pop-label" }, "Runs included"),
+      runs.length ? h("div", { class: "pop-list" }, runs.map((r) => h("label", { class: "pop-item", title: (r.models || []).join(", ") },
+        h("input", { type: "checkbox", checked: state.selectedRuns.has(r.id), onchange: async (e) => {
+          e.target.checked ? state.selectedRuns.add(r.id) : state.selectedRuns.delete(r.id);
+          selectionChanged(); await ensureLoaded(); MODEL = null; renderDashboard();
+        } }),
+        h("span", { class: "grow" }, r.name || r.id),
+        h("span", { class: "muted small" }, (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ") + " · " + (r.scored ? pct(r.passed / r.scored) : "–")))))
+        : h("p", { class: "muted small" }, "No saved runs yet."),
+      STATIC ? null : h("div", { class: "actions", style: "margin-top:8px" }, h("button", { type: "button", class: "btn-quiet", onclick: () => { closePop(); go("history"); } }, "Open History"))));
   }
 
   const gb = (bytes) => (bytes ? (bytes / 1e9).toFixed(1) + " GB" : "");
@@ -392,18 +573,62 @@
     if ((c.provider || "ollama") === "ollama" && OLLAMA_SIZES && OLLAMA_SIZES[c.model]) return OLLAMA_SIZES[c.model];
     return null;
   }
-  function renderRecommendation() {
-    const lim = $("#rec-limits"), body = $("#rec-body");
-    lim.innerHTML = ""; body.innerHTML = "";
-    const num = (label, key, attrs, unit) => h("label", { class: "field rec-field" }, h("span", null, label),
-      h("span", { class: "rec-input" }, h("input", Object.assign({ type: "number", value: rec[key], onchange: (e) => { rec[key] = Number(e.target.value) || 0; store.set("rec", rec); renderRecommendation(); } }, attrs)), unit));
-    lim.append(
-      num("Model size ≤", "maxGB", { min: 0.5, max: 200, step: 0.5 }, "GB"),
-      num("Avg time ≤", "maxSec", { min: 0.5, max: 600, step: 0.5 }, "s"),
-      num("Pass rate ≥", "minAcc", { min: 0, max: 100, step: 1 }, "%"),
-      h("label", { class: "check small" }, h("input", { type: "checkbox", checked: rec.cloud, onchange: (e) => { rec.cloud = e.target.checked; store.set("rec", rec); renderRecommendation(); } }), "include cloud models"));
+  // The limits are sliders on fixed stops (typed values also work); dragging re-picks at once.
+  const SIZE_STOPS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10, 12, 14, 16, 20, 24, 32, 48, 64, 96, 128, 200];
+  const TIME_STOPS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600];
+  const nearestStop = (stops, v) => stops.reduce((bi, s, i) => (Math.abs(s - v) < Math.abs(stops[bi] - v) ? i : bi), 0);
+  const recSync = []; // copy rec into the limit controls
+  function renderRecommendation() { renderRecLimits(); renderRecResult(false); }
+  function renderRecLimits() {
+    const lim = $("#rec-limits");
+    if (lim.dataset.ready) { recSync.forEach((f) => f()); return; }
+    lim.dataset.ready = "1";
+    lim.innerHTML = "";
+    const changed = () => { store.set("rec", rec); renderRecResult(true); };
+    const row = (label, key, stops, unit, min, max, step) => {
+      const range = h("input", { type: "range", min: 0, max: stops ? stops.length - 1 : max, step: 1, "aria-label": label });
+      const box = h("input", { type: "number", min, max, step, "aria-label": label + " (" + unit + ")" });
+      const fill = () => range.style.setProperty("--fill", (range.value / range.max) * 100 + "%");
+      const sync = () => { range.value = stops ? nearestStop(stops, rec[key]) : rec[key]; box.value = rec[key]; fill(); };
+      range.oninput = () => { rec[key] = stops ? stops[range.value] : Number(range.value); box.value = rec[key]; fill(); changed(); };
+      box.onchange = () => {
+        const v = Number(box.value);
+        if (!(v >= 0)) { sync(); return; }
+        rec[key] = v; range.value = stops ? nearestStop(stops, v) : v; fill(); changed();
+      };
+      recSync.push(sync); sync();
+      return h("div", { class: "lim" }, h("div", { class: "lim-head" }, h("span", null, label), h("span", { class: "lim-val" }, box, h("span", { class: "muted" }, unit))), range);
+    };
+    const cloud = h("input", { type: "checkbox", class: "switch", checked: rec.cloud, onchange: (e) => { rec.cloud = e.target.checked; changed(); } });
+    recSync.push(() => { cloud.checked = rec.cloud; });
+    lim.append(h("h2", null, "Your limits"),
+      row("Model size up to", "maxGB", SIZE_STOPS, "GB", 0.5, 200, 0.5),
+      row("Time per answer up to", "maxSec", TIME_STOPS, "s", 0.5, 600, 0.5),
+      row("Pass rate at least", "minAcc", null, "%", 0, 100, 1),
+      h("label", { class: "check small" }, cloud, "Include cloud models"));
+  }
+  const cfgWords = (c) => [c.mode === "on" ? "thinking on" : c.mode === "off" ? "thinking off" : "default thinking",
+    c.variant === "example" ? "worked example" : "plain prompt", c.provider && c.provider !== "ollama" ? c.provider : null,
+    allProfiles() ? profileLabel(c.profile) : null].filter(Boolean).join(" · ");
+  function countUp(el, from, to, fmt) {
+    if (from == null || from === to || reduceMotion()) { el.textContent = fmt(to); return; }
+    const t0 = performance.now(), dur = 450;
+    const tick = (t) => {
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(from + (to - from) * e);
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  let lastPick = null, lastAcc = null;
+  function renderRecResult(live) {
+    const body = $("#rec-body"), notes = $("#rec-notes"), tableBox = $("#pareto-table");
+    body.innerHTML = ""; notes.innerHTML = ""; tableBox.innerHTML = "";
     if (state.filters.profile === "__all") {
-      body.append(h("p", { class: "muted" }, "Pick one profile in the filters above: a recommendation only makes sense for one task set."));
+      body.append(h("div", { class: "card hero none" }, h("div", { class: "hero-top" }, h("span", { class: "badge-none" }, "One task set at a time")),
+        h("div", { class: "hero-model" }, "A pick only makes sense for one task set."),
+        h("div", { class: "actions" }, MODEL.profiles.map((p) => h("button", { type: "button", onclick: () => setProfile(p) }, profileLabel(p))))));
+      lastPick = null; drawPareto([], [], null, live);
       return;
     }
     // at least 20 answers, or every task of a smaller task set
@@ -420,30 +645,56 @@
       if (c.stats.attempted < minN) fails.push(`only ${c.stats.attempted} answers`);
       return { c, size, local, fails };
     });
-    if (!cands.length) { body.append(h("p", { class: "muted" }, "No results for these filters.")); return; }
+    if (!cands.length) {
+      body.append(h("div", { class: "card hero none" }, h("div", { class: "hero-model" }, "No results for these filters.")));
+      lastPick = null; drawPareto([], [], null, live);
+      return;
+    }
     const ok = cands.filter((x) => !x.fails.length)
       .sort((a, b) => (a.size ?? 1e15) - (b.size ?? 1e15) || b.c.stats.ci[0] - a.c.stats.ci[0] || a.c.stats.avgSec - b.c.stats.avgSec);
-    const line = (x) => [h("b", null, x.c.model), ` (${cfgLabel(x.c, true).split(" · ").slice(1).join(" · ")}): `,
+    const line = (x) => [h("b", null, x.c.model), ` (${cfgWords(x.c)}): `,
       h("b", null, pct(x.c.stats.acc)), ` (range ${rangeText(x.c.stats.ci)}), ${secs(x.c.stats.avgSec)} per answer`, x.size ? `, ${gb(x.size)}` : ", cloud"];
+    // what the closest model misses, in the user's own units
+    const missText = (x) => x.fails.map((f) => {
+      if (f === "too big") return `${gb(x.size)}, over your ${rec.maxGB} GB by ${(x.size / 1e9 - rec.maxGB).toFixed(1)} GB`;
+      if (f === "too slow") return `${secs(x.c.stats.avgSec)} per answer, over your ${rec.maxSec} s by ${(x.c.stats.avgSec - rec.maxSec).toFixed(1)} s`;
+      if (f === "pass rate too low") return `${Math.max(1, Math.round(rec.minAcc - x.c.stats.acc * 100))} points under your ${rec.minAcc}%`;
+      if (f === "size unknown") return "its size is unknown (a run from before model records, and the model isn't installed)";
+      if (f === "cloud") return "it's a cloud model (turn on Include cloud models)";
+      return f;
+    }).join("; ");
+    const stat = (value, label, big) => h("div", { class: "hs" }, h("div", { class: "hs-val" + (big ? " big" : "") }, value), h("div", { class: "hs-lab" }, label));
     if (ok.length) {
       const best = ok[0];
       const alt = ok.slice(1).sort((a, b) => b.c.stats.ci[0] - a.c.stats.ci[0])[0];
-      body.append(h("div", { class: "rec-pick" }, h("span", { class: "rec-badge" }, "Use"), h("span", null, ...line(best))));
-      if (alt && alt.c.stats.ci[0] > best.c.stats.ci[1]) {
-        body.append(h("p", { class: "small", style: "margin:6px 0 0" }, "Clearly more accurate within your limits: ", ...line(alt), "."));
-      } else if (ok.length > 1) {
-        body.append(h("p", { class: "muted small", style: "margin:6px 0 0" }, ok.length > 2
-          ? `${ok.length - 1} other configurations also meet the limits; none is clearly more accurate.`
-          : "1 other configuration also meets the limits; it isn't clearly more accurate."));
-      }
+      const changedPick = lastPick !== best.c.key;
+      const accEl = stat("", "pass rate · 95% range " + rangeText(best.c.stats.ci), true);
+      body.append(h("div", { class: "card hero" + (changedPick && live ? " anim" : "") },
+        h("div", { class: "hero-top" }, h("span", { class: "badge-use" }, "Use"), h("span", { class: "hero-cfg" }, cfgWords(best.c))),
+        h("div", { class: "hero-model" }, best.c.model),
+        h("div", { class: "hero-stats" }, accEl,
+          stat(secs(best.c.stats.avgSec), "per answer"),
+          stat(best.size ? gb(best.size) : "cloud", best.size ? "model size" : "no download"),
+          stat(String(best.c.stats.attempted), "answers")),
+        alt && alt.c.stats.ci[0] > best.c.stats.ci[1]
+          ? h("p", { class: "hero-foot" }, "Clearly more accurate within your limits: ", ...line(alt), ".")
+          : ok.length > 1 ? h("p", { class: "hero-foot" }, ok.length > 2
+            ? `${ok.length - 1} other configurations also meet the limits; none is clearly more accurate.`
+            : "1 other configuration also meets the limits; it isn't clearly more accurate.") : null));
+      const acc = best.c.stats.acc * 100;
+      countUp(accEl.firstChild, live && changedPick ? lastAcc : null, acc, (v) => Math.round(v) + "%");
+      lastPick = best.c.key; lastAcc = acc;
     } else {
       // size is the hardware limit: prefer the most accurate configuration that fits, then say what it misses
       const hard = ["too big", "size unknown", "cloud"];
       const fits = cands.filter((x) => !x.fails.some((f) => hard.includes(f))).sort((a, b) => b.c.stats.acc - a.c.stats.acc);
       const near = fits[0] || [...cands].filter((x) => !x.fails.includes("cloud")).sort((a, b) => a.fails.length - b.fails.length || b.c.stats.acc - a.c.stats.acc)[0];
-      body.append(h("div", { class: "rec-pick none" }, h("span", { class: "rec-badge" }, "None"),
-        h("span", null, "No configuration meets every limit. ", fits[0] ? `Most accurate within ${rec.maxGB} GB: ` : "Closest: ",
-          ...(near ? line(near) : ["–"]), near ? ` — ${near.fails.join(", ")}.` : "")));
+      body.append(h("div", { class: "card hero none" + (lastPick && live ? " anim" : "") },
+        h("div", { class: "hero-top" }, h("span", { class: "badge-none" }, "Nothing fits")),
+        h("div", { class: "hero-model" }, "No configuration meets all your limits."),
+        near ? h("p", { class: "hero-foot" }, fits[0] ? `Most accurate within ${rec.maxGB} GB: ` : "Closest: ", ...line(near), " — ",
+          h("span", { class: "miss" }, missText(near)), ".") : null));
+      lastPick = null; lastAcc = null;
     }
     // Pareto front: nothing else is at once smaller, faster and more accurate
     // only what is under consideration: local models with a known size (cloud ones when ticked), enough answers
@@ -456,7 +707,7 @@
     const tb = h("tbody");
     for (const x of front) {
       tb.append(h("tr", { class: x === ok[0] ? "rec-chosen" : "" },
-        h("td", null, h("b", null, x.c.model), " ", h("span", { class: "muted small" }, cfgLabel(x.c, true).split(" · ").slice(1).join(" · "))),
+        h("td", null, h("b", null, x.c.model), " ", h("span", { class: "muted small" }, cfgWords(x.c))),
         h("td", { class: "num" }, x.size ? gb(x.size) : "cloud"),
         h("td", { class: "num" }, pct(x.c.stats.acc)),
         h("td", { class: "num muted" }, rangeText(x.c.stats.ci)),
@@ -465,13 +716,88 @@
         h("td", { class: x.fails.length ? "bad small" : "ok" }, x.fails.length ? x.fails.join(", ") : "✓")));
     }
     t.append(tb);
-    body.append(h("p", { class: "muted small", style: "margin:12px 0 4px" }, `Configurations that nothing else beats on size, speed and pass rate at once: the real trade-offs (local models${rec.cloud ? " and cloud" : ""}, at least ${minN} answers).`));
-    if (front.length) body.append(h("div", { class: "table-wrap" }, t));
-    else body.append(h("p", { class: "muted small" }, rec.cloud
+    if (front.length) tableBox.append(t);
+    notes.append(h("p", { class: "muted small", style: "margin:10px 0 0" }, `Local models${rec.cloud ? " and cloud" : ""} with at least ${minN} answers.` +
+      (rec.cloud && sized.some((x) => !x.size) ? " Cloud models have no size, so they appear only in the table." : "")));
+    if (!front.length) notes.append(h("p", { class: "muted small" }, rec.cloud
       ? `Nothing to compare: no configuration has ${minN} or more answers with a known size.`
-      : `Nothing to compare: no local configuration has a known size and ${minN} or more answers. Tick “include cloud models” to compare cloud ones.`));
+      : `Nothing to compare: no local configuration has a known size and ${minN} or more answers. Turn on “Include cloud models” to compare cloud ones.`));
     const unknown = cands.filter((x) => x.fails.includes("size unknown")).length;
-    if (unknown) body.append(h("p", { class: "muted small" }, `${unknown} local configuration${unknown > 1 ? "s have" : " has"} no known size (runs made before model records, and the model is no longer installed); they are left out.`));
+    if (unknown) notes.append(h("p", { class: "muted small" }, `${unknown} local configuration${unknown > 1 ? "s have" : " has"} no known size (runs made before model records, and the model is no longer installed); they are left out.`));
+    drawPareto(sized, front, ok[0] || null, live);
+  }
+
+  // the shaded box is the allowed size and pass rate; the time limit shows as hollow dots
+  const limitBox = {
+    id: "limitBox",
+    beforeDatasetsDraw(chart) {
+      const lim = chart.$limits;
+      if (!lim) return;
+      const { ctx, chartArea: a, scales: { x, y } } = chart;
+      const x1 = Math.min(a.right, Math.max(a.left, x.getPixelForValue(lim.maxGB)));
+      const y1 = Math.max(a.top, Math.min(a.bottom, y.getPixelForValue(lim.minAcc)));
+      const acc = css("--accent");
+      ctx.save();
+      ctx.fillStyle = alpha(acc, 0.08);
+      ctx.fillRect(a.left, a.top, x1 - a.left, y1 - a.top);
+      ctx.strokeStyle = alpha(acc, 0.6); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.25;
+      ctx.beginPath(); ctx.moveTo(x1, a.top); ctx.lineTo(x1, y1); ctx.lineTo(a.left, y1); ctx.stroke();
+      ctx.setLineDash([]); ctx.fillStyle = acc; ctx.font = `600 ${Chart.defaults.font.size}px ${css("--font")}`;
+      ctx.fillText(`≤ ${lim.maxGB} GB · ≥ ${lim.minAcc}% · ≤ ${lim.maxSec} s`, a.left + 10, a.top + Chart.defaults.font.size + 6);
+      ctx.restore();
+    },
+  };
+  function drawPareto(sized, front, chosen, live) {
+    if (!window.Chart) return;
+    const plotted = sized.filter((x) => x.size); // cloud models have no size to plot
+    const onFront = new Set(front.map((x) => x.c.key));
+    const pt = (x) => ({ x: x.size / 1e9, y: Math.round(x.c.stats.acc * 1000) / 10, _x: x });
+    const slow = (p) => p._x.c.stats.avgSec > rec.maxSec;
+    const grey = css("--other"), acc = css("--accent");
+    const others = plotted.filter((x) => !onFront.has(x.c.key)).map(pt);
+    const frontPts = front.filter((x) => x.size).map(pt).sort((a, b) => a.x - b.x);
+    const chosenPts = chosen && chosen.size ? [pt(chosen)] : [];
+    const ys = plotted.map((x) => x.c.stats.acc * 100);
+    const yMin = Math.max(0, Math.floor((Math.min(rec.minAcc, ...(ys.length ? ys : [50])) - 8) / 10) * 10);
+    const xMax = Math.ceil(Math.max(rec.maxGB, 1, ...plotted.map((x) => x.size / 1e9)) * 1.15);
+    const datasets = [
+      // order: a higher number is drawn first, so the pick sits on top
+      { label: "Other configurations", order: 3, data: others, pointRadius: 5, pointHoverRadius: 7, borderWidth: 1.5,
+        backgroundColor: others.map((p) => (slow(p) ? "transparent" : grey)), borderColor: grey },
+      { label: "Pareto front", order: 2, data: frontPts, showLine: true, borderColor: alpha(acc, 0.45), borderWidth: 1.5, borderDash: [4, 4],
+        pointRadius: 6, pointHoverRadius: 8, pointBorderWidth: 1.5, pointBorderColor: acc,
+        pointBackgroundColor: frontPts.map((p) => (slow(p) ? "transparent" : acc)), backgroundColor: acc },
+      { label: "Your pick", order: 1, data: chosenPts, pointRadius: 11, pointHoverRadius: 13, backgroundColor: css("--good-text"), borderColor: css("--surface"), borderWidth: 3 },
+    ];
+    const limits = { maxGB: rec.maxGB, minAcc: rec.minAcc, maxSec: rec.maxSec };
+    const ch = state.charts["chart-pareto"];
+    if (live && ch && ch.canvas && ch.canvas.isConnected) {
+      ch.$limits = limits;
+      ch.data.datasets.forEach((d, i) => Object.assign(d, datasets[i]));
+      ch.options.scales.x.max = xMax; ch.options.scales.y.min = yMin;
+      ch.update();
+      return;
+    }
+    draw("chart-pareto", {
+      type: "scatter",
+      data: { datasets },
+      plugins: [limitBox],
+      options: {
+        maintainAspectRatio: false,
+        scales: {
+          x: { min: 0, max: xMax, title: { display: true, text: "Model size (download, GB)" }, grid: { color: css("--grid") }, ticks: { callback: (v) => v + " GB" } },
+          y: { min: yMin, max: 100, title: { display: true, text: "Pass rate" }, ticks: { callback: (v) => v + "%" }, grid: { color: css("--grid") } },
+        },
+        plugins: {
+          legend: { position: "bottom" },
+          tooltip: { callbacks: { title: () => "", label: (ctx) => {
+            const x = ctx.raw._x;
+            return `${x.c.model} (${cfgWords(x.c)}): ${pct(x.c.stats.acc)}, ${secs(x.c.stats.avgSec)}, ${gb(x.size)}` + (x.fails.length ? ` — ${x.fails.join(", ")}` : " ✓ meets your limits");
+          } } },
+        },
+      },
+    });
+    if (state.charts["chart-pareto"]) { state.charts["chart-pareto"].$limits = limits; state.charts["chart-pareto"].update("none"); }
   }
 
   function renderFilters() {
@@ -521,19 +847,8 @@
           : "Forgive format slips. Older runs have no lenient scores; their answers are counted strictly.")
           : "These runs were made before lenient scoring existed"),
       f.scoring === "lenient" && anyLenient && !allLenient ? h("span", { class: "muted small" }, "older runs counted strictly") : null);
-    let pf = null;
-    if (MODEL.profiles.length > 1) {
-      const setProfile = (p) => {
-        f.profile = p; state.compare = []; state.slots.clear();
-        state.explorer.config = ""; state.matrixSel = null; // their picks may not exist in another profile
-        rerender();
-      };
-      pf = h("div", { class: "filter-group" }, h("span", { class: "filter-label" }, "Profile"),
-        MODEL.profiles.map((p) => chip(profileLabel(p), f.profile === p, () => setProfile(p), false, "Show only this task set")),
-        chip("All, side by side", f.profile === "__all", () => setProfile("__all"), false,
-          "Every profile, with a separate row per model and profile. Pass rates of different task sets are not comparable."));
-    }
-    box.append(...[pf, sc, lv, md, vr, ct, cm].filter(Boolean));
+    // the task set is chosen in the scope menu (setProfile)
+    box.append(...[sc, lv, md, vr, ct, cm].filter(Boolean));
   }
   function rerender() { renderDashboard(); }
 
@@ -584,16 +899,34 @@
     }
     return parts.join(", ");
   }
+  // five columns by default; the Columns menu adds the rest (Stage mode always shows the five)
+  const LB_DEFAULT = ["name", "acc", "passed", "avg", "err"];
+  let lbCols = new Set(store.get("lbCols", LB_DEFAULT));
+  const visibleCols = () => COLS.filter((c) => c.key === "name" || c.key === "acc" || (state.stage ? LB_DEFAULT.includes(c.key) : lbCols.has(c.key)));
+  function renderColsMenu() {
+    const pop = $("#menu-pop");
+    pop.innerHTML = "";
+    pop.append(h("div", { class: "pop-title" }, "Columns"),
+      h("div", { class: "pop-list" }, COLS.filter((c) => c.key !== "name" && c.key !== "acc").map((c) => h("label", { class: "pop-item", title: c.title || null },
+        h("input", { type: "checkbox", checked: lbCols.has(c.key), onchange: (e) => {
+          e.target.checked ? lbCols.add(c.key) : lbCols.delete(c.key);
+          store.set("lbCols", [...lbCols]); renderLeaderboard();
+        } }), h("span", { class: "grow" }, c.label)))),
+      h("div", { class: "actions", style: "margin-top:8px" }, h("button", { type: "button", class: "btn-quiet", onclick: () => {
+        lbCols = new Set(LB_DEFAULT); store.set("lbCols", LB_DEFAULT); renderColsMenu(); renderLeaderboard();
+      } }, "Reset to five"), state.stage ? h("span", { class: "muted small" }, "Stage mode shows the five") : null));
+  }
   function renderLeaderboard() {
     const t = $("#leaderboard");
     t.innerHTML = "";
+    const cols = visibleCols();
     const col = COLS.find((c) => c.key === state.sort.key) || COLS[1];
     const list = [...CONFIGS].sort((a, b) => {
       const x = col.sort(a), y = col.sort(b);
       const d = typeof x === "string" ? x.localeCompare(y) : x - y;
       return state.sort.asc ? d : -d;
     });
-    const head = h("tr", null, COLS.map((c) => h("th", {
+    const head = h("tr", null, cols.map((c) => h("th", {
       title: c.title || null,
       class: ["sortable", c.num ? "num" : "", state.sort.key === c.key ? "sorted" : "", state.sort.key === c.key && state.sort.asc ? "asc" : ""].join(" "),
       onclick: () => { state.sort = { key: c.key, asc: state.sort.key === c.key ? !state.sort.asc : c.key === "name" || c.key === "avg" || c.key === "med" || c.key === "tok" || c.key === "err" || c.key === "cap" }; renderLeaderboard(); },
@@ -616,14 +949,14 @@
     for (const c of list) {
       const s = c.stats, on = state.compare.includes(c.key);
       const sw = h("span", { class: "swatch" + (on ? "" : " none"), style: on ? `background:${colorOf(c.key)}` : "" });
-      const tr = h("tr", { class: "selectable", onclick: () => toggleCompare(c.key), title: on ? "Remove from comparison" : "Add to comparison" },
-        h("td", { title: modelInfoText(c.model, c.info) || null }, sw, h("b", null, c.model),
+      const cell = {
+        name: () => h("td", { title: modelInfoText(c.model, c.info) || null }, sw, h("b", null, c.model),
           c.info ? h("span", { class: "model-build" }, [c.info.parameter_size, c.info.quantization, gb(c.info.size_bytes)].filter(Boolean).join(" · ")) : null,
           h("span", { class: "tag" }, c.mode === "on" ? "thinking" : c.mode === "off" ? "no thinking" : "default"),
           h("span", { class: "tag" }, c.variant),
           c.provider !== "ollama" ? h("span", { class: "tag" }, c.provider) : null,
           allProfiles() ? h("span", { class: "tag tag-profile" }, profileLabel(c.profile)) : null),
-        h("td", { title: s.ci ? `95% range: ${rangeText(s.ci)} (${s.passed} of ${s.attempted})` : null },
+        acc: () => h("td", { title: s.ci ? `95% range: ${rangeText(s.ci)} (${s.passed} of ${s.attempted})` : null },
           h("div", { class: "bar-cell" },
             h("div", { class: "bar-track" },
               h("div", { class: "bar-fill", style: `width:${(s.acc || 0) * 100}%` }),
@@ -632,18 +965,20 @@
             h("span", { class: "ci-text" }, rangeText(s.ci)),
             c === best && nTied ? h("span", { class: "tag tag-top" }, "top") : null,
             tied(c) ? h("span", { class: "tag tag-tie", title: "Its range overlaps the top configuration's: it may be just as good" }, "≈ top") : null)),
-        h("td", { class: "num" }, `${s.passed}/${s.attempted}`),
-        h("td", null, levelSpan(s.levels)),
-        h("td", { class: "num" }, secs(s.avgSec)),
-        h("td", { class: "num" }, secs(s.medSec)),
-        h("td", { class: "num" }, num(s.avgTok)),
-        h("td", { class: "num", title: s.sources.has("wall") ? "includes end-to-end estimates (network or a server-reported time that was impossible)" : "" },
+        passed: () => h("td", { class: "num" }, `${s.passed}/${s.attempted}`),
+        levels: () => h("td", null, levelSpan(s.levels)),
+        avg: () => h("td", { class: "num" }, secs(s.avgSec)),
+        med: () => h("td", { class: "num" }, secs(s.medSec)),
+        tok: () => h("td", { class: "num" }, num(s.avgTok)),
+        tps: () => h("td", { class: "num", title: s.sources.has("wall") ? "includes end-to-end estimates (network or a server-reported time that was impossible)" : "" },
           num(s.tps, 1) + (s.sources.has("wall") ? "*" : "")),
-        h("td", { class: "num" + (s.errors ? " bad" : "") }, s.errors),
-        h("td", { class: "num" + (s.capHits ? " bad" : "") }, s.capHits),
-        h("td", { class: "num" + (s.format != null && s.format < 0.8 ? " bad" : ""),
+        err: () => h("td", { class: "num" + (s.errors ? " bad" : "") }, s.errors),
+        cap: () => h("td", { class: "num" + (s.capHits ? " bad" : "") }, s.capHits),
+        fmt: () => h("td", { class: "num" + (s.format != null && s.format < 0.8 ? " bad" : ""),
           title: s.format != null ? `${s.fmtOk} of ${s.lenOk} right answers followed the format exactly` : "no lenient scores in these runs" }, s.format != null ? pct(s.format) : "–"),
-      );
+      };
+      const tr = h("tr", { class: "selectable", onclick: () => toggleCompare(c.key), title: on ? "Remove from comparison" : "Add to comparison" },
+        cols.map((x) => cell[x.key]()));
       body.append(tr);
     }
     t.append(h("thead", null, head), body);
@@ -652,6 +987,7 @@
   function renderCompareChips() {
     const box = $("#compare-chips");
     box.innerHTML = "";
+    box.append(h("span", { class: "strip-label" }, "Comparing"));
     for (const k of state.compare) {
       const c = CONFIGS.find((x) => x.key === k);
       if (!c) continue;
@@ -659,6 +995,22 @@
         h("span", { class: "swatch", style: `background:${colorOf(k)}` }), cfgLabel(c, true),
         h("button", { type: "button", title: "Remove", "aria-label": "Remove " + cfgLabel(c, true), onclick: () => toggleCompare(k) }, "×")));
     }
+    const add = h("button", { type: "button", class: "compare-chip compare-add", "aria-haspopup": "true", "aria-expanded": POP.kind === "compare" ? "true" : "false",
+      onclick: (e) => openPop($("#menu-pop"), e.currentTarget, renderCompareMenu, "compare") }, state.compare.length >= MAX_COMPARE ? "Change…" : "+ Add");
+    box.append(add);
+    if (POP.kind === "compare") POP.anchor = add; // the strip was redrawn under an open menu
+  }
+  function renderCompareMenu() {
+    const pop = $("#menu-pop");
+    pop.innerHTML = "";
+    pop.append(h("div", { class: "pop-title" }, `Compare up to ${MAX_COMPARE}`),
+      h("div", { class: "pop-list" }, CONFIGS.map((c) => {
+        const on = state.compare.includes(c.key);
+        return h("label", { class: "pop-item" },
+          h("input", { type: "checkbox", checked: on, onchange: () => toggleCompare(c.key) }),
+          h("span", { class: "swatch" + (on ? "" : " none"), style: on ? `background:${colorOf(c.key)}` : "" }),
+          h("span", { class: "grow" }, cfgLabel(c, true)), h("span", { class: "muted small" }, pct(c.stats.acc)));
+      })));
   }
 
   const compared = () => state.compare.map((k) => CONFIGS.find((c) => c.key === k)).filter(Boolean);
@@ -681,7 +1033,7 @@
       options: {
         maintainAspectRatio: false,
         scales: { r: { min: 0, max: 100, ticks: { stepSize: 25, backdropColor: "transparent", color: css("--muted"), callback: (v) => (v === 100 ? "" : v + "%") },
-          grid: { color: css("--grid") }, angleLines: { color: css("--grid") }, pointLabels: { color: css("--ink-2"), font: { size: 12 } } } },
+          grid: { color: css("--grid") }, angleLines: { color: css("--grid") }, pointLabels: { color: css("--ink-2"), font: { size: Chart.defaults.font.size } } } },
         plugins: {
           legend: { position: "bottom" },
           tooltip: { callbacks: { label: (ctx) => {
@@ -831,7 +1183,11 @@
   function renderFocus() {
     const sel = $("#focus-select");
     sel.innerHTML = "";
-    for (const c of CONFIGS) sel.append(h("option", { value: c.key, selected: c.key === state.focus }, cfgLabel(c, true)));
+    // the compared configurations first: one selection model for the whole app
+    const opt = (c) => h("option", { value: c.key, selected: c.key === state.focus }, cfgLabel(c, true));
+    const comp = compared(), rest = CONFIGS.filter((c) => !state.compare.includes(c.key));
+    if (comp.length) sel.append(h("optgroup", { label: "Compared" }, comp.map(opt)));
+    if (rest.length) sel.append(h("optgroup", { label: comp.length ? "Others" : "All configurations" }, rest.map(opt)));
     sel.onchange = () => { state.focus = sel.value; renderFocus(); };
     const c = CONFIGS.find((x) => x.key === state.focus);
     const box = $("#heat-catlevel");
@@ -1008,8 +1364,8 @@
           const ok = rs.filter((r) => r.pass && !r.error).length, errs = rs.filter((r) => r.error).length;
           const cls = errs === rs.length ? "err" : "";
           const sel = state.matrixSel && state.matrixSel.task === id ? " sel" : "";
-          const td = h("td", { class: cls + sel, style: cls ? "" : `background:var(--seq-${ok === rs.length ? 6 : ok ? 3 : 1})`,
-            onclick: () => { state.matrixSel = { task: id }; renderMatrix(rows); } });
+          const td = h("td", { class: cls + sel, "data-task": id, style: cls ? "" : `background:var(--seq-${ok === rs.length ? 6 : ok ? 3 : 1})`,
+            onclick: () => openQuickLook(id) });
           const ti = info(id);
           attachTip(td, () => `<b>${esc(id)}</b> · ${esc(CAT_LABEL[ti.category] || ti.category)} · L${ti.level}<br>${esc(cfgLabel(c, true))}<br>` +
             `${ok}/${rs.length} passed${errs ? `, ${errs} error${errs > 1 ? "s" : ""}` : ""}<br>Answer: ${esc((rs[0].error || rs[0].response || "(empty)").slice(0, 100))}`);
@@ -1026,27 +1382,69 @@
       h("span", { class: "ramp" }, h("span", { style: "background:repeating-linear-gradient(45deg,var(--axis) 0 2px,transparent 2px 5px)" })), "error",
       h("span", { class: "ramp" }, h("span", { style: "outline:1px dashed var(--grid)" })), "not run"));
 
-    const det = $("#task-detail");
-    if (!state.matrixSel) { det.hidden = true; return; }
-    const id = state.matrixSel.task, ti = info(id);
-    det.hidden = false;
-    det.innerHTML = "";
-    det.append(h("div", { class: "card-head" }, h("div", null, h("h2", null, `${id} · ${CAT_LABEL[ti.category] || ""} · level ${ti.level}`)),
-      h("button", { type: "button", onclick: () => { state.matrixSel = null; renderMatrix(rows); } }, "Close")),
-      h("div", { class: "prompt" }, ti.prompt || "(prompt not stored)"));
-    const tt = h("table", { class: "grid compact" });
-    tt.append(h("thead", null, h("tr", null, ["Configuration", "Run", "Result", "Answer", "Time", "Tokens"].map((x) => h("th", null, x)))));
-    const tbb = h("tbody");
-    for (const c of CONFIGS) {
-      for (const r of cellRows.get(c.key + "§" + id) || []) {
-        tbb.append(h("tr", null, h("td", null, cfgLabel(c, true)), h("td", { class: "num" }, r.run),
-          h("td", { class: r.error ? "bad" : r.pass ? "ok" : "bad" }, r.error ? "error" : r.pass ? "✓ pass" : "✗ " + (r.reason || "fail")),
-          h("td", { class: "wrap mono" }, r.error || r.response || "(empty)"),
-          h("td", { class: "num" }, secs(r.seconds)), h("td", { class: "num" }, r.completion_tokens)));
-      }
+    MATRIX = { order: taskIds, cellRows };
+  }
+
+  // ---------------------------------------------------------------- Quick Look: every answer to one task
+  let MATRIX = null; // the task matrix's order and cells, shared with Quick Look
+  function matrixIndex(rows) {
+    const info = (id) => MODEL.tasks.get(id) || { id, level: 0, category: "" };
+    const order = [...new Set(rows.filter((r) => !r.skipped).map((r) => r.task_id))]
+      .sort((a, b) => info(a).level - info(b).level || CATS.indexOf(info(a).category) - CATS.indexOf(info(b).category));
+    const cellRows = new Map();
+    for (const r of rows) {
+      if (r.skipped) continue;
+      const k = cfgKey(r) + "§" + r.task_id;
+      if (!cellRows.has(k)) cellRows.set(k, []);
+      cellRows.get(k).push(r);
     }
-    tt.append(tbb);
-    det.append(h("div", { class: "table-wrap" }, tt));
+    return { order, cellRows };
+  }
+  function openQuickLook(id) {
+    if (!MATRIX) MATRIX = matrixIndex(ROWS);
+    state.matrixSel = { task: id };
+    renderQuickLook();
+    const dlg = $("#quicklook");
+    if (!dlg.open) dlg.showModal();
+  }
+  function quickLookStep(d) {
+    if (!state.matrixSel || !MATRIX) return;
+    const i = MATRIX.order.indexOf(state.matrixSel.task) + d;
+    if (i < 0 || i >= MATRIX.order.length) return;
+    state.matrixSel = { task: MATRIX.order[i] };
+    renderQuickLook();
+  }
+  function renderQuickLook() {
+    const det = $("#task-detail");
+    const id = state.matrixSel && state.matrixSel.task;
+    if (!id) return;
+    for (const td of $$(".matrix td.sel")) td.classList.remove("sel");
+    for (const td of $$(".matrix td[data-task]")) if (td.dataset.task === id) td.classList.add("sel");
+    const ti = MODEL.tasks.get(id) || { id, level: 0, category: "" };
+    const i = MATRIX.order.indexOf(id);
+    const answers = CONFIGS.flatMap((c) => (MATRIX.cellRows.get(c.key + "§" + id) || []).map((r) => ({ c, r })));
+    const passed = answers.filter((x) => x.r.pass && !x.r.error).length;
+    det.innerHTML = "";
+    det.append(
+      h("div", { class: "modal-head" },
+        h("div", null, h("h2", { class: "mono" }, id),
+          h("div", { class: "ql-meta" }, [CAT_LABEL[ti.category] || ti.category, ti.level ? "level " + ti.level : "", `${passed} of ${answers.length} passed`].filter(Boolean).join(" · "))),
+        h("div", { class: "ql-nav" },
+          h("button", { type: "button", class: "mini", disabled: i <= 0, "aria-label": "Previous task", title: "Previous task (↑)", onclick: () => quickLookStep(-1) }, "↑"),
+          h("button", { type: "button", class: "mini", disabled: i < 0 || i >= MATRIX.order.length - 1, "aria-label": "Next task", title: "Next task (↓)", onclick: () => quickLookStep(1) }, "↓"),
+          i >= 0 ? h("span", null, `${i + 1} of ${MATRIX.order.length}`) : null,
+          h("button", { type: "button", class: "tb-btn", "aria-label": "Close", onclick: () => $("#quicklook").close() }, "✕"))),
+      h("div", { class: "modal-body" },
+        h("div", { class: "prompt" }, ti.prompt || "(prompt not stored)"),
+        ti.check && ti.check.type ? h("div", { class: "muted small" }, "Check: " + checkSummary(ti.check) + (ti.gold ? ` · a correct answer: ${ti.gold}` : "")) : null,
+        h("div", { class: "ql-answers" }, answers.length ? answers.map(({ c, r }) => h("div", { class: "ql-row " + (r.error ? "error" : r.pass ? "pass" : "fail") },
+          h("div", { class: "ql-cfg" }, state.compare.includes(c.key) ? h("span", { class: "swatch", style: `background:${colorOf(c.key)}` }) : null, c.model,
+            h("span", { class: "muted" }, cfgWords(c) + (r.run > 1 ? ` · run ${r.run}` : ""))),
+          h("div", { class: "ql-ans" }, r.error || r.response || "(empty)"),
+          h("div", { class: "ql-res" }, h("span", { class: r.error ? "muted" : r.pass ? "ok" : "bad" }, r.error ? "error" : r.pass ? "✓ pass" : "✗ fail"),
+            r.reason && !r.pass ? h("span", { class: "muted" }, r.reason) : null,
+            h("span", { class: "muted" }, `${secs(r.seconds)} · ${r.completion_tokens || 0} tok`))))
+          : h("p", { class: "muted" }, "No answers to this task in the current filters."))));
   }
 
   function renderExplorer(rows) {
@@ -1086,7 +1484,7 @@
       const task = MODEL.tasks.get(r.task_id);
       const tdTask = h("td", { class: "mono" }, r.task_id);
       if (task) attachTip(tdTask, esc(task.prompt));
-      tb.append(h("tr", null, tdTask, h("td", null, "L" + r.level), h("td", null, CAT_LABEL[r.category] || r.category),
+      tb.append(h("tr", { title: "Open every answer to " + r.task_id, onclick: () => openQuickLook(r.task_id) }, tdTask, h("td", null, "L" + r.level), h("td", null, CAT_LABEL[r.category] || r.category),
         h("td", null, cfgLabel(r, true)),
         h("td", { class: r.error ? "bad" : r.pass ? "ok" : "bad" }, r.error ? "error" : r.pass ? "✓" : "✗ " + (r.reason || "")),
         h("td", { class: "wrap mono", style: "max-width:380px" }, (r.error || r.response || "(empty)").slice(0, 300)),
@@ -1133,36 +1531,47 @@
       : state.info ? `Runs are saved as JSON in ${state.info.results_dir}. Import accepts this app's files and bench-*.json from the Local AI Workbench.` : "";
     const head = h("tr", null, h("th", null, h("input", { type: "checkbox", "aria-label": "Select all", checked: state.runsMeta.length && state.runsMeta.every((r) => state.selectedRuns.has(r.id)),
       onchange: (e) => { state.runsMeta.forEach((r) => (e.target.checked ? state.selectedRuns.add(r.id) : state.selectedRuns.delete(r.id))); selectionChanged(); renderRuns(); } })),
-      ["Name", "Created", "Provider", "Profile", "Models", "Levels", "Progress", "Pass rate", "Errors", "Status", ""].map((x) => h("th", null, x)));
+      ["Run", "Time", "Task set", "Levels", "Progress", "Pass rate", "Errors", "Status", ""].map((x, i) => h("th", { class: i >= 4 && i <= 6 ? "num" : "" }, x)));
     const tb = h("tbody");
-    if (!state.runsMeta.length) tb.append(h("tr", null, h("td", { colspan: 12, class: "muted" }, "No saved runs yet.")));
+    if (!state.runsMeta.length) tb.append(h("tr", null, h("td", { colspan: 10, class: "muted" }, "No saved runs yet. Start one under New run.")));
+    // grouped by day, newest first (the server already sorts them)
+    const dayOf = (d) => {
+      if (!d) return "Undated";
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const day = new Date(d); day.setHours(0, 0, 0, 0);
+      const diff = Math.round((today - day) / 864e5);
+      return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : day.toLocaleDateString([], { weekday: diff < 7 ? "long" : undefined, day: "numeric", month: "long", year: day.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+    };
+    let lastDay = null;
     for (const r of state.runsMeta) {
       const created = r.created ? new Date(r.created) : null;
+      const day = dayOf(created);
+      if (day !== lastDay) { tb.append(h("tr", { class: "day" }, h("td", { colspan: 10 }, day))); lastDay = day; }
+      const models = h("span", { class: "run-models" }, [r.provider, (r.models || []).join(", ")].filter(Boolean).join(" · "), r.model_info ? " ⓘ" : "");
+      const tip = [(r.models || []).map((m) => modelInfoText(m, (r.model_info || {})[m]) || m).join("\n\n"),
+        r.app_version ? "llm-bench " + r.app_version : "",
+        Object.entries(r.task_sets || {}).map(([p, hsh]) => `tasks ${profileLabel(p)}: ${hsh}`).join("\n")].filter(Boolean).join("\n\n");
+      if (tip) attachTip(models, esc(tip).replace(/\n/g, "<br>"));
       tb.append(h("tr", null,
         h("td", null, h("input", { type: "checkbox", checked: state.selectedRuns.has(r.id), "aria-label": "Select " + r.name,
           onchange: (e) => { e.target.checked ? state.selectedRuns.add(r.id) : state.selectedRuns.delete(r.id); selectionChanged(); } })),
-        h("td", null, h("b", null, r.name || r.id), r.imported ? h("span", { class: "tag" }, "imported") : null),
-        h("td", null, created ? created.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""),
-        h("td", null, r.provider),
+        h("td", { class: "wrap" }, h("b", null, r.name || r.id), r.imported ? h("span", { class: "tag" }, "imported") : null, models),
+        h("td", { class: "muted" }, created ? created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""),
         h("td", { class: "wrap", style: "max-width:200px" }, (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ")),
-        h("td", { class: "wrap", style: "max-width:340px",
-          title: [(r.models || []).map((m) => modelInfoText(m, (r.model_info || {})[m]) || m).join("\n\n"),
-            r.app_version ? "llm-bench " + r.app_version : "",
-            Object.entries(r.task_sets || {}).map(([p, hsh]) => `tasks ${profileLabel(p)}: ${hsh}`).join("\n")].filter(Boolean).join("\n\n") || null },
-          (r.models || []).join(", "), r.model_info ? h("span", { class: "muted small" }, " ⓘ") : null),
         h("td", null, levelSpan(r.levels || [])),
         h("td", { class: "num" }, `${r.done}/${r.total || r.done}`),
-        h("td", { class: "num" }, r.scored ? pct(r.passed / r.scored) : "–"),
+        h("td", { class: "num" }, r.scored ? h("b", null, pct(r.passed / r.scored)) : "–"),
         h("td", { class: "num" + (r.errors ? " bad" : "") }, r.errors || 0),
-        h("td", { class: r.status === "failed" ? "bad" : "", title: r.error || "" }, r.status + (r.error ? " ⓘ" : "")),
-        h("td", { class: "actions" }, STATIC || !r.resumable || r.status === "running" ? null : h("button", { type: "button",
-          title: "Re-send the requests that failed or were never sent; results fill the same run",
-          onclick: () => resumeRun(r.id, r.name) }, `Resume (${r.resumable})`),
+        h("td", { class: r.status === "failed" ? "bad" : r.status === "running" ? "ok" : "", title: r.error || "" }, r.status + (r.error ? " ⓘ" : "")),
+        h("td", null, h("div", { class: "actions row-actions" },
+          STATIC || !r.resumable || r.status === "running" ? null : h("button", { type: "button",
+            title: "Re-send the requests that failed or were never sent; results fill the same run",
+            onclick: () => resumeRun(r.id, r.name) }, `Resume (${r.resumable})`),
           STATIC ? null : h("button", { type: "button", class: "danger", disabled: r.status === "running", onclick: async () => {
-          if (!confirm(`Delete "${r.name}"? Its results file is removed and this cannot be undone.`)) return;
-          try { await api("/api/runs/" + r.id, { method: "DELETE" }); state.selectedRuns.delete(r.id); state.loaded.delete(r.id); await refreshAll(); }
-          catch (e) { alert(e.message); }
-        } }, "Delete"))));
+            if (!confirm(`Delete "${r.name}"? Its results file is removed and this cannot be undone.`)) return;
+            try { await api("/api/runs/" + r.id, { method: "DELETE" }); state.selectedRuns.delete(r.id); state.loaded.delete(r.id); await refreshAll(); }
+            catch (e) { alert(e.message); }
+          } }, "Delete")))));
     }
     t.append(h("thead", null, head), tb);
     $("#report-btn").hidden = !!STATIC;
@@ -1179,7 +1588,10 @@
     profiles: new Set(store.get("runProfiles", ["default"])) };
   async function loadModels() {
     const list = $("#model-list");
+    const conn = $("#conn-status");
     list.innerHTML = '<div class="muted" style="padding:8px">Loading models…</div>';
+    conn.className = "conn"; conn.textContent = "Connecting…";
+    const p = presetOf(runForm.provider), local = runForm.provider === "ollama" || !!p.local;
     try {
       const free = runForm.provider === "openrouter" && $("#or-free").checked ? "&free=1" : "";
       const key = $("#p-key").value.trim(), url = $("#p-url").value.trim();
@@ -1188,14 +1600,24 @@
       if (url && runForm.provider !== "ollama" && runForm.provider !== "openrouter") headers["X-Base-Url"] = url;
       const res = await api(`/api/models?provider=${encodeURIComponent(runForm.provider)}${free}`, { headers });
       runForm.models = res.models || [];
+      const n = runForm.models.length;
+      conn.className = "conn ok";
+      conn.textContent = (local ? "Connected · " : "") + `${n} model${n === 1 ? "" : "s"}${local ? "" : " available"}`;
       renderModelList();
     } catch (e) {
+      // a missing server is a state with a next step, not a raw error
       list.innerHTML = "";
-      list.append(h("div", { class: "form-error", style: "padding:8px" },
-        runForm.provider === "ollama" ? `Could not reach Ollama (${e.message}). Is it running?`
-          : `Could not load the model list: ${e.message}. ` + (presetOf(runForm.provider).local ? "Is the server running at that address?" : "Check the key; you can also type a model ID below.")));
+      conn.className = "conn"; conn.textContent = "";
+      list.append(h("div", { class: "conn-problem", role: "alert" },
+        h("div", null, runForm.provider === "ollama"
+          ? [h("b", null, "Ollama isn’t running. "), "Start it with ", h("code", null, "ollama serve"), " or open the Ollama app, then retry."]
+          : local ? [h("b", null, `Can’t reach ${p.label || runForm.provider}. `), "Is the server running at that address?"]
+            : [h("b", null, "Couldn’t load the model list. "), "Check the key. You can also type a model ID below."]),
+        h("div", { class: "actions" }, h("button", { type: "button", onclick: loadModels }, "Retry")),
+        h("details", null, h("summary", null, "Details"), e.message)));
       runForm.models = [];
       renderManualModels(list);
+      updateEstimate();
     }
   }
   function renderModelList() {
@@ -1209,10 +1631,10 @@
     if (!shown.length && !(runForm.manual || []).length) list.append(h("div", { class: "muted", style: "padding:8px" }, runForm.models.length ? "No match." : "No models found."));
     for (const m of shown) {
       const badge = m.reasoning === "mandatory" ? "always thinks" : m.reasoning === "optional" ? "can think" : m.reasoning === "none" ? "no thinking" : "";
-      const meta = [badge, m.size ? (m.size / 1e9).toFixed(1) + " GB" : "", m.context_length ? Math.round(m.context_length / 1000) + "k ctx" : ""].filter(Boolean).join(" · ");
-      list.append(h("label", { class: "model-item" },
+      const meta = [m.size ? (m.size / 1e9).toFixed(1) + " GB" : "", badge, m.context_length ? Math.round(m.context_length / 1000) + "k ctx" : ""].filter(Boolean).join(" · ");
+      list.append(h("label", { class: "pick-card", title: m.id },
         h("input", { type: "checkbox", checked: runForm.selected.has(m.id), onchange: (e) => { e.target.checked ? runForm.selected.add(m.id) : runForm.selected.delete(m.id); updateEstimate(); } }),
-        h("span", { class: "mid", title: m.id }, m.id), h("span", { class: "muted small" }, meta)));
+        h("span", { class: "pc-name" }, m.id), h("span", { class: "pc-meta" }, meta || " ")));
     }
     updateEstimate();
   }
@@ -1236,15 +1658,15 @@
     if (!box) return;
     box.innerHTML = "";
     for (const p of infoProfiles()) {
-      box.append(h("label", { class: "model-item", title: p.description || null },
+      box.append(h("label", { class: "pick-card", title: p.description || null },
         h("input", { type: "checkbox", checked: runForm.profiles.has(p.id), onchange: (e) => {
           e.target.checked ? runForm.profiles.add(p.id) : runForm.profiles.delete(p.id);
           if (!runForm.profiles.size) { runForm.profiles.add(p.id); e.target.checked = true; }
           store.set("runProfiles", [...runForm.profiles]);
           syncRunLevels(); renderLevelChips(); updateEstimate(); renderRunProfiles();
         } }),
-        h("span", { class: "mid" }, h("b", null, p.name || p.id), p.description ? h("span", { class: "muted small" }, " — " + p.description) : null),
-        h("span", { class: "muted small" }, `${p.tasks} task${p.tasks === 1 ? "" : "s"}`)));
+        h("span", { class: "pc-name" }, p.name || p.id, h("span", { class: "muted", style: "font-weight:400" }, ` · ${p.tasks} task${p.tasks === 1 ? "" : "s"}`)),
+        h("span", { class: "pc-meta pc-desc" }, p.description || " ")));
     }
     const n = runForm.profiles.size;
     $("#profile-count").textContent = n > 1 ? `${n} selected` : "";
@@ -1324,9 +1746,27 @@
     if (url && provider !== "openrouter") o.base_url = url;
     return o;
   }
+  // This Mac / Cloud: the provider menu lists one kind at a time
+  const providerKind = (p) => (p.local || p.name === "ollama" ? "local" : "cloud");
+  function fillProviderSelect(kind) {
+    const sel = $("#provider-select");
+    sel.innerHTML = "";
+    const provs = (state.info && state.info.providers) || [{ name: "ollama", label: "Ollama (local)", local: true }];
+    for (const p of provs) if (providerKind(p) === kind) sel.append(h("option", { value: p.name }, p.label + (p.key_set ? " ✓" : "")));
+    for (const b of $$("#where-seg button")) b.setAttribute("aria-pressed", b.dataset.kind === kind ? "true" : "false");
+  }
+  function selectKind(kind) {
+    const provs = (state.info && state.info.providers) || [];
+    const saved = store.get("provider-" + kind, null);
+    const p = provs.find((x) => x.name === saved && providerKind(x) === kind) || provs.find((x) => providerKind(x) === kind);
+    if (p) selectProvider(p.name);
+  }
   function selectProvider(name) {
     runForm.provider = name; runForm.selected.clear(); runForm.manual = [];
     const p = presetOf(name);
+    const kind = providerKind(Object.assign({ name }, p));
+    fillProviderSelect(kind);
+    store.set("provider-" + kind, name);
     $("#provider-select").value = name;
     $("#remote-options").hidden = name === "ollama";
     $("#url-field").hidden = !p.url_editable;
@@ -1346,9 +1786,9 @@
   }
   function renderManualModels(list) {
     for (const id of runForm.manual || []) {
-      list.append(h("label", { class: "model-item" },
+      list.append(h("label", { class: "pick-card", title: id },
         h("input", { type: "checkbox", checked: runForm.selected.has(id), onchange: (e) => { e.target.checked ? runForm.selected.add(id) : runForm.selected.delete(id); updateEstimate(); } }),
-        h("span", { class: "mid", title: id }, id), h("span", { class: "custom-tag" }, "added by you")));
+        h("span", { class: "pc-name" }, id), h("span", { class: "pc-meta" }, "added by you")));
     }
   }
   async function resumeRun(id, name) {
@@ -1359,8 +1799,9 @@
         body: JSON.stringify(providerOptions(provider)) });
       const seen = state.active && state.active.id === id;
       state.active = { id, name: name || meta.name || id, done: seen ? state.active.done : 0, total: res.requests, resuming: true };
-      if (!seen) state.feed = [];
+      if (!seen) { state.feed = []; resetLanes(); }
       state.lastFinished = null;
+      state.showLive = true;
       state.loaded.delete(id);
       go("run");
       await refreshMeta();
@@ -1377,53 +1818,116 @@
     try {
       state.lastFinished = null;
       state.active = { id: "", name: body.name || "Starting…", done: 0, total: 0 };
+      state.showLive = true;
+      resetLanes();
       renderProgress();
       const meta = await api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       // progress events may already have arrived for this run: keep them
-      const seen = state.active && state.active.id === meta.id; // progress events may have come first
+      const seen = state.active && state.active.id === meta.id;
       state.active = Object.assign({}, meta, seen ? { done: state.active.done } : {});
-      if (!seen) state.feed = [];
+      if (!seen) { state.feed = []; resetLanes(); }
       renderProgress();
       await refreshMeta();
     } catch (ex) {
       err.textContent = ex.message;
-      if (state.active && !state.active.id) { state.active = null; renderProgress(); }
+      if (state.active && !state.active.id) { state.active = null; state.showLive = false; renderProgress(); }
     } finally {
       $("#start-btn").disabled = false;
     }
   }
+
+  // live lanes: one per configuration, one cell per answer, in arrival order
+  function resetLanes() { state.lanes = new Map(); }
+  function addToLanes(r) {
+    if (!r) return;
+    if (!state.lanes) resetLanes();
+    const prof = r.profile && r.profile !== "default" ? r.profile : "";
+    const k = [r.model, r.mode || "default", r.variant || "plain", prof].join("|");
+    if (!state.lanes.has(k)) state.lanes.set(k, { model: r.model, mode: r.mode || "default", variant: r.variant || "plain", profile: prof, cells: [], p: 0, n: 0, sec: 0 });
+    const lane = state.lanes.get(k);
+    const kind = r.skipped ? "s" : r.error ? "e" : r.pass ? "p" : "f";
+    lane.cells.push(kind);
+    if (kind === "p" || kind === "f") { lane.n++; if (kind === "p") lane.p++; lane.sec += r.seconds || 0; }
+  }
+  function renderLanes(box) {
+    if (!state.lanes || !state.lanes.size) {
+      if (!box.firstChild) box.append(h("p", { class: "muted", style: "margin:0" }, "Lanes fill in as answers arrive: one per model, thinking mode and prompt."));
+      return;
+    }
+    if (box.firstChild && box.firstChild.tagName === "P") box.innerHTML = "";
+    for (const [k, lane] of state.lanes) {
+      let row = [...box.children].find((el) => el.dataset.lane === k);
+      if (!row) {
+        row = h("div", { class: "lane", "data-lane": k },
+          h("div", { class: "lane-name", title: lane.model }, lane.model, " ", h("span", { class: "muted" }, [lane.mode, lane.variant, lane.profile ? profileLabel(lane.profile) : ""].filter(Boolean).join(" · "))),
+          h("div", { class: "lane-cells" }), h("div", { class: "lane-rate" }), h("div", { class: "lane-time" }));
+        box.append(row);
+      }
+      const cells = row.children[1];
+      // append only the new cells, so earlier ones don't animate again
+      for (let i = cells.childElementCount; i < lane.cells.length; i++) cells.append(h("i", { class: lane.cells[i], title: { p: "pass", f: "fail", e: "error", s: "skipped" }[lane.cells[i]] }));
+      row.children[2].textContent = lane.n ? pct(lane.p / lane.n) : "–";
+      row.children[3].textContent = lane.n ? secs(lane.sec / lane.n) : "";
+    }
+  }
   function renderProgress() {
-    const box = $("#progress-body");
     const a = state.active;
     const pill = $("#live-pill");
-    if (!a) {
-      pill.hidden = true;
-      if (!state.lastFinished) { box.className = "muted"; box.textContent = "No run in progress."; return; }
-    }
+    pill.hidden = !a;
+    if (a) $("#live-text").textContent = `Running ${a.done || 0}/${a.total || 0}`;
     const cur = a || state.lastFinished;
-    box.className = "";
-    box.innerHTML = "";
+    const live = !!a || (!!state.lastFinished && state.showLive);
+    $("#run-setup").hidden = live;
+    $("#progress-card").hidden = !live;
+    if (!live || !cur) return;
+    const box = $("#progress-body");
+    const id = cur.id || cur.run_id || "";
+    if (box.dataset.run !== id || !box.firstChild) {
+      box.dataset.run = id;
+      box.innerHTML = "";
+      box.append(
+        h("div", { class: "live-head" },
+          h("div", null, h("div", { class: "muted small", id: "lv-status" }), h("h1", { id: "lv-name" })),
+          h("div", { class: "live-count", id: "lv-count" })),
+        h("div", { class: "progress-track" }, h("div", { class: "progress-fill", id: "lv-fill" })),
+        h("div", { class: "head-row" }, h("div", { class: "muted", id: "lv-line" }), h("div", { class: "actions", id: "lv-actions" })),
+        h("div", { id: "lv-hint" }),
+        h("div", { class: "card" }, h("div", { class: "lanes", id: "lv-lanes" })),
+        h("details", { class: "fold card" }, h("summary", null, "Log: the latest 200 answers"), h("div", { class: "feed", id: "lv-feed" })));
+    }
     const done = cur.done || 0, total = cur.total || 0;
     const feed = state.feed || [];
     const att = feed.filter((r) => !r.skipped && !r.error);
     const errs = feed.filter((r) => !r.skipped && r.error);
     const passed = att.filter((r) => r.pass).length;
     const busy = errs.some((r) => /rate-limited|^not run/.test(r.error));
-    if (a) { pill.hidden = false; pill.textContent = `Running ${done}/${total}`; }
-    box.append(
-      h("div", null, h("b", null, cur.name || cur.id), " ", h("span", { class: "muted" }, a ? (cur.resuming ? "resuming" : "running") : cur.status)),
-      h("div", { class: "progress-track" }, h("div", { class: "progress-fill", style: `width:${total ? (done / total) * 100 : 0}%` })),
-      h("div", { class: "muted" }, `${done} of ${total} requests · ${att.length ? pct(passed / att.length) : "–"} of answers passed` +
-        (errs.length ? ` · ${errs.length} error${errs.length > 1 ? "s" : ""} (not scored)` : "") + (cur.error ? ` · ${cur.error}` : "")),
-      busy ? h("div", { class: "note small", style: "margin-top:10px" }, BUSY_HINT) : "",
-      h("div", { class: "actions", style: "margin-top:10px" },
-        a ? h("button", { type: "button", class: "danger", onclick: async () => { try { await api(`/api/runs/${a.id}/cancel`, { method: "POST" }); } catch (e) { alert(e.message); } } }, "Stop run (keeps results)") : null,
-        !a && cur.resumable > 0 ? h("button", { type: "button", class: "primary", onclick: () => resumeRun(cur.id, cur.name) },
-          `Resume: re-send ${cur.resumable} request${cur.resumable > 1 ? "s" : ""}`) : null,
-        h("button", { type: "button", onclick: async () => {
-          state.selectedRuns.add(cur.id || cur.run_id); selectionChanged(); state.loaded.delete(cur.id || cur.run_id); await refreshAll(); go("dashboard");
-        } }, "Open in dashboard")));
-    const list = h("div", { class: "feed" });
+    const name = cur.name || (state.runsMeta.find((r) => r.id === id) || {}).name || id || "Starting…";
+    $("#lv-status").textContent = a ? (cur.resuming ? "Resuming" : "Running") : "Finished · " + (cur.status || "");
+    $("#lv-name").textContent = name;
+    $("#lv-count").innerHTML = "";
+    $("#lv-count").append(String(done), h("span", { class: "muted" }, ` of ${total}`));
+    $("#lv-fill").style.width = `${total ? (done / total) * 100 : 0}%`;
+    $("#lv-line").textContent = `${att.length ? pct(passed / att.length) : "–"} of answers passed` +
+      (errs.length ? ` · ${errs.length} error${errs.length > 1 ? "s" : ""} (not scored)` : "") + (cur.error ? ` · ${cur.error}` : "");
+    const hint = $("#lv-hint");
+    hint.innerHTML = "";
+    if (busy) hint.append(h("div", { class: "banner warn-note" }, BUSY_HINT));
+    const openResults = async () => {
+      const rid = cur.id || cur.run_id;
+      state.selectedRuns.add(rid); selectionChanged(); state.loaded.delete(rid); await refreshAll(); go("results/pick");
+    };
+    const acts = $("#lv-actions");
+    acts.innerHTML = "";
+    acts.append(...[
+      a ? h("button", { type: "button", class: "danger", onclick: async () => { try { await api(`/api/runs/${a.id}/cancel`, { method: "POST" }); } catch (e) { alert(e.message); } } }, "Stop, keep results") : null,
+      !a && cur.resumable > 0 ? h("button", { type: "button", onclick: () => resumeRun(cur.id, cur.name) },
+        `Resume: re-send ${cur.resumable} request${cur.resumable > 1 ? "s" : ""}`) : null,
+      !a ? h("button", { type: "button", onclick: () => { state.showLive = false; renderProgress(); } }, "New run") : null,
+      h("button", { type: "button", class: a ? "" : "primary", disabled: !(cur.id || cur.run_id), onclick: openResults }, a ? "Open in results" : "See results →"),
+    ].filter(Boolean));
+    renderLanes($("#lv-lanes"));
+    const list = $("#lv-feed");
+    list.innerHTML = "";
     for (const r of feed.slice(-200).reverse()) {
       list.append(h("div", { class: "feed-row" },
         h("span", { class: r.skipped ? "muted" : r.error ? "bad" : r.pass ? "ok" : "bad" },
@@ -1431,7 +1935,28 @@
         h("span", { class: "resp", title: r.error || r.response }, `${r.model} · ${r.mode} · ${r.variant} · ${r.task_id} — ${r.skipped ? r.error : (r.error || r.response || "(empty)")}`),
         h("span", { class: "num muted" }, secs(r.seconds)), h("span", { class: "num muted" }, (r.completion_tokens || 0) + " tok")));
     }
-    box.append(list);
+  }
+  // handleEvent applies one server event; window.__bench.simulate feeds it fake ones for testing
+  function handleEvent(ev) {
+    if (ev.type === "progress") {
+      if (!state.active || state.active.id !== ev.run_id) {
+        state.active = { id: ev.run_id, name: "", done: 0, total: ev.total };
+        state.feed = []; resetLanes(); state.showLive = true; state.lastFinished = null;
+      }
+      state.active.done = ev.done; state.active.total = ev.total;
+      (state.feed = state.feed || []).push(ev.result);
+      if (state.feed.length > 2000) state.feed.splice(0, 500);
+      addToLanes(ev.result);
+      renderProgress();
+    } else if (ev.type === "status") {
+      state.lastFinished = Object.assign({}, state.active || {}, { id: ev.run_id, status: ev.status, error: ev.error, done: ev.done, total: ev.total,
+        errors: ev.errors || 0, resumable: ev.resumable || 0 });
+      state.active = null;
+      state.loaded.delete(ev.run_id);
+      renderProgress();
+      toast(ev.status === "done" ? "The run finished. See results under New run, or open Pick." : `The run ${ev.status}` + (ev.error ? `: ${ev.error}` : "."));
+      if (!STATIC) refreshAll();
+    }
   }
   function connectEvents() {
     if (STATIC || !window.EventSource) return;
@@ -1439,25 +1964,12 @@
     es.onmessage = (m) => {
       let ev;
       try { ev = JSON.parse(m.data); } catch (e) { return; }
-      if (ev.type === "progress") {
-        if (!state.active || state.active.id !== ev.run_id) { state.active = { id: ev.run_id, name: "", done: 0, total: ev.total }; state.feed = []; }
-        state.active.done = ev.done; state.active.total = ev.total;
-        (state.feed = state.feed || []).push(ev.result);
-        if (state.feed.length > 2000) state.feed.splice(0, 500);
-        if (state.view === "run") renderProgress(); else $("#live-pill").hidden = false, $("#live-pill").textContent = `Running ${ev.done}/${ev.total}`;
-      } else if (ev.type === "status") {
-        state.lastFinished = Object.assign({}, state.active || {}, { id: ev.run_id, status: ev.status, error: ev.error, done: ev.done, total: ev.total,
-          errors: ev.errors || 0, resumable: ev.resumable || 0 });
-        state.active = null;
-        state.loaded.delete(ev.run_id);
-        renderProgress();
-        refreshAll();
-      }
+      handleEvent(ev);
     };
   }
 
   // ---------------------------------------------------------------- task library view
-  const lib = { profile: store.get("libProfile", "default"), data: null, q: "", level: "", cat: "", type: "", flash: null };
+  const lib = { profile: store.get("libProfile", "default"), data: null, q: "", level: "", cat: "", type: "", flash: null, tab: "tasks" };
   // every task-library call goes through libURL, so it always edits the selected profile
   const libURL = (path) => path + (path.includes("?") ? "&" : "?") + "profile=" + encodeURIComponent(lib.profile);
   const CHECK_TYPES = { equals: "Exact answer", one_of: "One of several answers", numeric: "Number (with tolerance)",
@@ -1533,12 +2045,14 @@
     if (ro) msgs.push("Read-only: the app was started without a task folder. Start it with -tasks <folder> to edit tasks.");
     else if (!d.tasks.length && !d.categories.length) msgs.push("This profile is empty. Add a category below, then tasks — or use “Prompt for AI…” to have an assistant draft both from the profile's description.");
     else if (!d.on_disk) msgs.push(`Showing the built-in tasks. Your first change saves the whole set to ${d.dir}/ and the app uses that folder from then on.`);
-    if (lib.flash) msgs.push(lib.flash);
     note.hidden = !msgs.length;
     note.innerHTML = "";
     msgs.forEach((m, i) => { if (i) note.append(h("br")); note.append(m); });
+    if (lib.flash) toast(lib.flash);
     lib.flash = null;
-    for (const id of ["#lib-new", "#lib-import"]) $(id).disabled = ro;
+    for (const id of ["#lib-new", "#lib-import", "#lib-ai"]) $(id).disabled = ro;
+    showLibTab();
+    renderSideSets();
     renderCoverage();
     renderLibFilters();
     renderLibTable();
@@ -1553,7 +2067,7 @@
     const count = new Map();
     for (const t of d.tasks) { const k = t.category + "|" + t.level; count.set(k, (count.get(k) || 0) + 1); }
     const max = Math.max(1, ...count.values());
-    const pick = (cat, level) => { lib.cat = cat ?? lib.cat; lib.level = level ?? lib.level; renderLibFilters(); renderLibTable(); $("#lib-table").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+    const pick = (cat, level) => { lib.cat = cat ?? lib.cat; lib.level = level ?? lib.level; lib.tab = "tasks"; showLibTab(); renderLibFilters(); renderLibTable(); };
     const t = h("table", { class: "heat cover" });
     t.append(h("thead", null, h("tr", null, h("th"),
       levels.map((l) => h("th", { class: "click", title: levelInfo(l).name || "Show level " + l, onclick: () => pick("", String(l)) }, "L" + l)),
@@ -1711,28 +2225,53 @@
     addLevels(infoProfiles().flatMap((p) => Object.keys(p.levels || {}).map(Number)));
     syncRunProfiles(); syncRunLevels();
   }
+  // the task set's header: its name, description, system prompt, and a ⋯ menu (the set itself is chosen in the sidebar)
   function renderProfileBar() {
     const bar = $("#lib-profile-bar");
     bar.innerHTML = "";
     const profs = infoProfiles();
     const enabled = state.info && state.info.profiles_enabled;
-    const sel = h("select", { "aria-label": "Profile", onchange: (e) => selectLibProfile(e.target.value) },
-      profs.map((p) => h("option", { value: p.id, selected: p.id === lib.profile }, `${p.name || p.id} (${p.tasks} task${p.tasks === 1 ? "" : "s"})`)));
     const cur = profs.find((p) => p.id === lib.profile) || profs[0];
-    bar.append(...[h("span", { class: "filter-label" }, "Profile"), sel,
-      h("button", { type: "button", disabled: !enabled, title: enabled ? "Create a new task set" : "Start the app with -profiles <folder>", onclick: () => openNewProfile() }, "New profile…"),
-      h("button", { type: "button", onclick: () => openEditProfile(cur) }, "Rename…"),
-      cur && !cur.default ? h("button", { type: "button", class: "danger", onclick: () => deleteProfile(cur) }, "Delete") : null].filter(Boolean));
+    const menu = () => {
+      const pop = $("#menu-pop");
+      pop.innerHTML = "";
+      const item = (label, fn, cls, disabled, title) => h("button", { type: "button", class: cls || "", disabled, title, onclick: () => { closePop(); fn(); } }, label);
+      pop.append(h("div", { class: "menu-list" },
+        item("Rename and describe…", () => openEditProfile(cur)),
+        item("New task set…", () => openNewProfile(), "", !enabled, enabled ? null : "Start the app with -profiles <folder>"),
+        cur && !cur.default ? [h("hr"), item("Delete task set…", () => deleteProfile(cur), "danger")] : null));
+    };
+    bar.append(h("button", { type: "button", class: "tb-btn", "aria-label": "More actions for this task set", title: "More", "aria-haspopup": "true",
+      onclick: (e) => openPop($("#menu-pop"), e.currentTarget, menu, "set-menu") }, icon("more")));
+    $("#lib-title").textContent = cur ? cur.name || cur.id : "Task set";
+    if (state.view === "tasks") setToolbarTitle();
     const desc = $("#lib-profile-desc");
     desc.hidden = !(cur && (cur.description || cur.system_prompt));
     desc.innerHTML = "";
-    if (cur && cur.description) desc.append(cur.description);
-    if (cur && cur.system_prompt) desc.append(cur.description ? h("br") : "", h("span", { class: "muted" }, "System prompt: "), h("i", null, cur.system_prompt));
+    if (cur && cur.description) desc.append(h("div", null, cur.description));
+    if (cur && cur.system_prompt) desc.append(h("details", null, h("summary", null, "System prompt"), h("i", null, cur.system_prompt)));
+  }
+  function showLibTab() {
+    const tab = lib.tab || "tasks";
+    for (const b of $$("#lib-tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === tab ? "true" : "false");
+    for (const p of $$(".lib-panel")) p.hidden = p.dataset.panel !== tab;
+  }
+  // the sidebar's task sets
+  function renderSideSets() {
+    const box = $("#side-sets");
+    if (!box || STATIC) return;
+    box.innerHTML = "";
+    for (const p of infoProfiles()) box.append(h("a", { class: "side-item", href: "#tasks/" + encodeURIComponent(p.id), "data-route": "tasks/" + p.id, title: p.description || p.name || p.id },
+      icon("list"), h("span", { class: "side-label" }, p.name || p.id), h("span", { class: "side-count" }, p.tasks)));
+    const add = $("#side-newset");
+    add.disabled = !(state.info && state.info.profiles_enabled);
+    add.title = add.disabled ? "Start the app with -profiles <folder> to create task sets" : "Create a new task set";
+    markSide();
   }
   async function deleteProfile(p) {
-    if (!confirm(`Delete the profile “${p.name}” and its ${p.tasks} tasks? Its folder is moved to the profiles/.trash folder (move it back to restore). Saved runs keep their results.`)) return;
+    if (!confirm(`Delete the task set “${p.name}” and its ${p.tasks} tasks? Its folder is moved to the profiles/.trash folder (move it back to restore). Saved runs keep their results.`)) return;
     const res = await libCall(() => api("/api/profiles/" + encodeURIComponent(p.id), { method: "DELETE" }));
-    if (res) { lib.flash = `Deleted “${p.name}” (moved to ${res.moved_to}).`; await selectLibProfile("default"); }
+    if (res) { lib.flash = `Deleted “${p.name}” (moved to ${res.moved_to}).`; await selectLibProfile("default"); go("tasks/default"); }
   }
   function openEditProfile(p) {
     const name = h("input", { type: "text", value: p.name || "" });
@@ -1804,18 +2343,22 @@
         }
         $("#lib-dialog").close();
         const added = j.report ? ` Imported ${j.report.added.length} tasks.` : "";
-        lib.flash = `Created profile “${j.profile.name}”.${added}`;
+        lib.flash = `Created the task set “${j.profile.name}”.${added}`;
         await selectLibProfile(j.profile.id);
+        go("tasks/" + j.profile.id);
       } }, "Create profile"),
     ]);
     setTimeout(() => name.focus(), 30);
   }
 
   // ---- dialog helpers
-  function openDialog(title, body, foot, wide) {
+  // kind "inspector" opens the sheet as a panel on the right, so the list behind stays in view
+  function openDialog(title, body, foot, wide, kind) {
     const dlg = $("#lib-dialog");
     dlg.innerHTML = "";
     dlg.classList.toggle("wide", !!wide);
+    if (dlg.open && dlg.classList.contains("inspector") !== (kind === "inspector")) dlg.close();
+    dlg.classList.toggle("inspector", kind === "inspector");
     dlg.append(
       h("div", { class: "modal-head" }, h("h2", { id: "lib-dialog-title" }, title),
         h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, "✕")),
@@ -1962,98 +2505,23 @@
       task && !asCopy && used ? h("button", { type: "button", onclick: () => save(true), title: "Keep the old task and save this as a new one (change the id first)" }, "Save as new") : null,
       h("button", { type: "button", class: "primary", onclick: () => save(false) }, isNew ? "Add task" : "Save"),
     ];
-    const dlg = openDialog(isNew ? (asCopy ? "Copy of " + task.id : "New task") : "Edit " + task.id, body, foot);
+    const dlg = openDialog(isNew ? (asCopy ? "Copy of " + task.id : "New task") : "Edit " + task.id, body, foot, false, "inspector");
     dlg.oninput = recheck;
     f.type.onchange = () => { showCheckFields(); recheck(); };
     recheck();
     setTimeout(() => (isNew ? f.id : f.prompt).focus(), 30);
   }
 
-  // ---- import
-  function openImport(prefill) {
+  // ---- Add tasks: ① brief → ② copy the prompt → ③ paste the reply → ④ check and import
+  // One sheet for drafting with an AI assistant and for importing a file. Step 4 previews with
+  // skip_invalid (merge mode), so rejected tasks and the counts for the rest show together.
+  function openAddTasks(startStep, prefill) {
     const d = lib.data;
-    const text = h("textarea", { rows: 12, class: "mono", spellcheck: "false",
-      placeholder: 'Paste JSON here: a bundle {"tasks": [...]} as exported, a [...] array of tasks, or a chat reply with a ```json block.' });
-    text.value = prefill || "";
-    const file = h("input", { type: "file", accept: ".json,.txt,.md,application/json", onchange: async (e) => {
-      const fl = e.target.files[0]; if (fl) { text.value = await fl.text(); reset(); }
-    } });
-    const mode = h("div", { class: "radio-list" },
-      h("label", { class: "check" }, h("input", { type: "radio", name: "imp-mode", value: "merge", checked: true }), "Merge: add new ids, update existing ones"),
-      h("label", { class: "check" }, h("input", { type: "radio", name: "imp-mode", value: "replace" }), "Replace: the library becomes exactly this file"));
-    const level = h("select", null, h("option", { value: "" }, "— must be set on each task —"),
-      Array.from({ length: d.max_level }, (_, i) => h("option", { value: i + 1 }, "Level " + (i + 1))));
-    const out = h("div", { class: "import-report" });
-    const go = h("button", { type: "button", class: "primary", disabled: true }, "Import");
-    let previewed = null;
-    const params = () => {
-      const m = $('input[name="imp-mode"]:checked', mode).value;
-      return `mode=${m}` + (level.value ? `&level=${level.value}` : "");
-    };
-    function reset() { previewed = null; go.disabled = true; out.innerHTML = ""; }
-    async function send(dry) {
-      out.innerHTML = "";
-      const res = await fetch(libURL("/api/library/import?" + params() + (dry ? "&dry_run=1" : "")), { method: "POST", body: text.value });
-      let j = {};
-      try { j = await res.json(); } catch (e) { /* not JSON */ }
-      return { ok: res.ok, j };
-    }
-    async function preview() {
-      if (!text.value.trim()) { text.focus(); return; }
-      const { ok, j } = await send(true);
-      const r = j.report;
-      if (!r) { out.append(h("div", { class: "bad" }, j.error || "Import failed.")); return; }
-      showReport(r, ok, true);
-      if (ok) { previewed = text.value + "|" + params(); go.disabled = !d.writable || (r.added.length + r.updated.length + r.removed.length + r.new_categories.length === 0); }
-    }
-    function showReport(r, ok, dry) {
-      out.innerHTML = "";
-      const stat = (n, label, cls) => h("div", { class: "kpi mini-kpi" + (cls ? " " + cls : "") }, h("div", { class: "k-value" }, n), h("div", { class: "k-label" }, label));
-      if (ok) out.append(h("div", { class: "kpis" },
-        stat(r.received, "tasks in the file"),
-        stat(r.added.length, dry ? "would be added" : "added", r.added.length ? "ok" : ""),
-        stat(r.updated.length, dry ? "would be updated" : "updated", r.updated.length ? "warn" : ""),
-        stat(r.unchanged, "unchanged"),
-        r.mode === "replace" ? stat(r.removed.length, dry ? "would be deleted" : "deleted", r.removed.length ? "bad" : "") : null));
-      const list = (title, items, cls) => items && items.length ? h("details", { class: "fold", open: items.length <= 12 },
-        h("summary", { class: cls || "" }, `${title} (${items.length})`), h("ul", { class: "issue-list" }, items.slice(0, 300).map((x) => h("li", null, x)))) : null;
-      if (!ok) out.append(h("p", { class: "bad" }, "Nothing was imported. Fix these problems (or ask the AI to) and preview again:"));
-      out.append(...[
-        list("Problems", (r.errors || []).map((e) => (e.index >= 0 ? `#${e.index + 1} ` : "") + e.message), "bad"),
-        list("New categories", r.new_categories),
-        list("New levels", (r.new_levels || []).map((l) => "Level " + l)),
-        list("Will overwrite these existing tasks", dry ? r.updated : []),
-        list("Will delete", dry && r.mode === "replace" ? r.removed : [], "bad"),
-        list("Warnings", r.warnings)].filter(Boolean));
-    }
-    go.onclick = async () => {
-      if (previewed !== text.value + "|" + params()) { await preview(); return; }
-      const m = $('input[name="imp-mode"]:checked', mode).value;
-      if (m === "replace" && !confirm("Replace the whole task library with this file? Tasks not in the file are deleted.")) return;
-      const { ok, j } = await send(false);
-      if (!ok || !j.report) { if (j.report) showReport(j.report, false, false); else out.append(h("div", { class: "bad" }, j.error || "Import failed.")); return; }
-      $("#lib-dialog").close();
-      const r = j.report;
-      await libraryChanged(`Imported: ${r.added.length} added, ${r.updated.length} updated, ${r.unchanged} unchanged` + (r.removed.length ? `, ${r.removed.length} deleted` : "") + ".");
-    };
-    text.oninput = reset; level.onchange = reset; mode.onchange = reset;
-    openDialog("Import tasks", [
-      h("p", { class: "sub", style: "margin:0" }, "Nothing changes until you press Import. Preview checks every task first: gold answers must pass their checks, categories must exist (or be defined in the file), and ids must be unique."),
-      h("div", { class: "actions" }, h("span", { class: "muted small" }, "From a file:"), file),
-      text,
-      h("div", { class: "two-col" }, groupBox("Mode", mode), fieldBox("Level for tasks without one", level)),
-      out,
-    ], [
-      h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Cancel"),
-      h("button", { type: "button", onclick: preview }, "Preview"),
-      go,
-    ], true);
-    if (prefill) preview();
-  }
+    if (!d) return;
+    const setName = profileLabel(lib.profile);
+    const st = { step: startStep || 1, report: null, ok: false, checkedFor: null, error: "" };
 
-  // ---- AI prompt
-  function openAIPrompt() {
-    const d = lib.data;
+    // ① brief: today's Prompt for AI options
     const levels = new Set([Number(lib.level) || libLevels()[0] || 1]);
     const cats = new Set(lib.cat ? [lib.cat] : d.categories.map((c) => c.id));
     const count = h("input", { type: "number", min: 1, max: 200, value: 10 });
@@ -2069,48 +2537,185 @@
         onclick: () => { cats.has(c.id) ? cats.delete(c.id) : cats.add(c.id); chips(); } }, CAT_LABEL[c.id] || c.id));
     };
     chips();
+    // ② the prompt
     const outText = h("textarea", { rows: 14, class: "mono", readonly: true, spellcheck: "false" });
-    const outBox = h("div", { hidden: true, class: "ai-out" },
-      h("div", { class: "actions" }, h("b", null, "Prompt"), h("span", { class: "muted small", id: "copy-state" })),
-      outText,
-      h("ol", { class: "steps small" },
-        h("li", null, "Copy the prompt and paste it into Claude (or any assistant)."),
-        h("li", null, "Copy its whole reply. Code fences and surrounding text are fine."),
-        h("li", null, "Press “Paste reply & import”, then check the preview before importing.")));
+    const copyState = h("span", { class: "muted small" });
     const copy = async () => {
-      try { await navigator.clipboard.writeText(outText.value); $("#copy-state").textContent = "Copied ✓"; }
-      catch (e) { outText.select(); document.execCommand("copy"); $("#copy-state").textContent = "Copied ✓"; }
+      try { await navigator.clipboard.writeText(outText.value); copyState.textContent = "Copied ✓"; }
+      catch (e) { outText.select(); document.execCommand("copy"); copyState.textContent = "Copied ✓"; }
     };
+    // ③ the reply
+    const text = h("textarea", { rows: 12, class: "mono", spellcheck: "false",
+      placeholder: 'Paste the assistant’s whole reply. Code fences and surrounding text are fine; so is an exported task file ({"tasks": [...]}) or a [...] array of tasks.' });
+    text.value = prefill || "";
+    const file = h("input", { type: "file", accept: ".json,.txt,.md,application/json", onchange: async (e) => {
+      const fl = e.target.files[0]; if (fl) { text.value = await fl.text(); show(4); }
+    } });
+    const mode = h("div", { class: "radio-list" },
+      h("label", { class: "check" }, h("input", { type: "radio", name: "imp-mode", value: "merge", checked: true }), "Merge: add new ids, update existing ones"),
+      h("label", { class: "check" }, h("input", { type: "radio", name: "imp-mode", value: "replace" }), "Replace: the task set becomes exactly this file"));
+    const modeVal = () => $('input[name="imp-mode"]:checked', mode).value;
+    const level = h("select", null, h("option", { value: "" }, "— must be set on each task —"),
+      Array.from({ length: d.max_level }, (_, i) => h("option", { value: i + 1 }, "Level " + (i + 1))));
+    // ④ the check
+    const out = h("div", { class: "import-report" });
+    const leave = h("input", { type: "checkbox", class: "switch", checked: true, onchange: () => render() });
+    const key = () => text.value + "|" + modeVal() + "|" + level.value;
+
+    const names = ["Brief", "Copy prompt", "Paste reply", "Check and import"];
+    const reachable = (n) => n === 1 || (n === 2 ? !!outText.value : n === 3 ? true : !!text.value.trim());
+    // a step counts as done only if it was actually used (importing a file skips ① and ②)
+    const done = (n) => n < st.step && (n <= 2 ? !!outText.value : true);
+    const stepper = () => h("div", { class: "stepper", role: "list" }, names.map((name, i) => [
+      i ? h("span", { class: "step-sep", "aria-hidden": "true" }) : null,
+      h("button", { type: "button", role: "listitem", class: "step " + (i + 1 === st.step ? "current" : done(i + 1) ? "done" : ""),
+        "aria-current": i + 1 === st.step ? "step" : null, disabled: !reachable(i + 1), onclick: () => show(i + 1) },
+        h("span", { class: "n" }, done(i + 1) ? "✓" : String(i + 1)), name)]));
+    const cancel = () => h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Cancel");
+    const back = (n) => h("button", { type: "button", onclick: () => show(n) }, "Back");
+
     async function generate() {
       if (!levels.size || (d.categories.length && !cats.size)) { alert("Pick at least one level and one category."); return; }
       const j = await libCall(() => api(libURL("/api/library/ai-prompt"), { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ count: Number(count.value) || 10, levels: [...levels].sort((a, b) => a - b), categories: d.categories.map((c) => c.id).filter((c) => cats.has(c)),
           new_category: newCat.value, notes: notes.value, id_prefix: prefix.value }) }));
       if (!j) return;
-      outText.value = j.prompt; outBox.hidden = false; copyBtn.disabled = false;
-      $("#copy-state").textContent = "";
+      outText.value = j.prompt;
+      copyState.textContent = "";
+      show(2);
+      copy(); // most people paste it straight away
     }
-    const copyBtn = h("button", { type: "button", disabled: true, onclick: copy }, "Copy prompt");
-    openDialog("Prompt for an AI assistant", [
-      h("p", { class: "sub", style: "margin:0" }, "Builds instructions that teach an assistant this app's task format, check types and rules, with two of your tasks as examples. Its reply can be imported as is."),
-      h("div", { class: "two-col" }, fieldBox("How many tasks", count), fieldBox("Id prefix", prefix, "New ids start with this, so they never clash")),
-      groupBox("Levels", lvBox),
-      d.categories.length ? groupBox("Categories", catBox)
-        : h("p", { class: "note small", style: "margin:0" }, "This profile has no categories yet, so the assistant will propose them from the profile's description."),
-      fieldBox("Also invent a new category for", newCat),
-      fieldBox("Extra instructions", notes),
-      outBox,
-    ], [
-      h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Close"),
-      h("button", { type: "button", class: "primary", onclick: generate }, "Generate prompt"),
-      copyBtn,
-      h("button", { type: "button", disabled: !d.writable, onclick: async () => {
-        let txt = "";
-        try { txt = await navigator.clipboard.readText(); } catch (e) { /* permission denied: paste by hand */ }
-        openImport(txt && /[[{]/.test(txt) ? txt : "");
-      } }, "Paste reply & import"),
-    ], true);
+    async function pasteClipboard() {
+      let txt = "";
+      try { txt = await navigator.clipboard.readText(); } catch (e) { /* permission denied: paste by hand */ }
+      if (txt && /[[{]/.test(txt)) { text.value = txt; show(4); } else text.focus();
+    }
+    async function check() {
+      st.report = null; st.ok = false; st.error = "";
+      out.innerHTML = "";
+      out.append(h("div", { class: "muted" }, "Checking every task…"));
+      const m = modeVal();
+      const q = `mode=${m}` + (level.value ? `&level=${level.value}` : "") + (m === "merge" ? "&skip_invalid=1" : "") + "&dry_run=1";
+      let j = {}, ok = false;
+      try {
+        const res = await fetch(libURL("/api/library/import?" + q), { method: "POST", body: text.value });
+        ok = res.ok;
+        try { j = await res.json(); } catch (e) { /* not JSON */ }
+      } catch (e) { j = { error: e.message }; }
+      st.report = j.report || null; st.ok = ok && !!j.report; st.error = j.error || ""; st.checkedFor = key();
+      render();
+    }
+    function report() {
+      out.innerHTML = "";
+      const r = st.report;
+      if (!r) {
+        out.append(h("div", { class: "reject" }, h("div", null, h("b", { style: "font-family:inherit" }, "The reply couldn’t be read")), h("div", { class: "why" }, st.error || "Import failed.")));
+        return;
+      }
+      const rejected = r.errors || [];
+      if (rejected.length) out.append(h("div", { class: "pop-label" }, `${rejected.length} rejected: ${rejected.length === 1 ? "it fails" : "they fail"} the import checks`),
+        h("div", { class: "reject-list" }, rejected.map((e) => h("div", { class: "reject" },
+          h("div", null, e.index >= 0 ? `#${e.index + 1} ` : "", h("b", null, e.id || (e.index >= 0 ? "(no id)" : "file"))),
+          h("div", { class: "why" }, e.message)))));
+      const stat = (n, label, cls) => h("div", { class: "kpi mini-kpi" + (cls ? " " + cls : "") }, h("div", { class: "k-value" }, n), h("div", { class: "k-label" }, label));
+      if (st.ok) {
+        out.append(h("div", { class: "kpis" },
+          stat(r.received, "tasks in the reply"),
+          stat(r.added.length, "would be added", r.added.length ? "ok" : ""),
+          stat(r.updated.length, "would be updated", r.updated.length ? "warn" : ""),
+          stat(r.unchanged, "unchanged"),
+          r.skipped ? stat(r.skipped, "rejected", "bad") : null,
+          r.mode === "replace" ? stat(r.removed.length, "would be deleted", r.removed.length ? "bad" : "") : null));
+        if (r.skipped) out.append(h("label", { class: "leave-out" }, leave, `Leave out the ${r.skipped} rejected task${r.skipped === 1 ? "" : "s"} and import the rest`));
+      } else if (rejected.length) {
+        out.append(h("p", { class: "bad small", style: "margin:0" }, r.mode === "replace"
+          ? "Replace needs every task to pass. Fix these (or ask the AI to), or switch to Merge to leave them out."
+          : "Nothing in the reply can be imported. Fix these problems (or ask the AI to) and check again."));
+      }
+      const list = (title, items, cls) => items && items.length ? h("details", { class: "fold", open: items.length <= 12 },
+        h("summary", { class: cls || "" }, `${title} (${items.length})`), h("ul", { class: "issue-list" }, items.slice(0, 300).map((x) => h("li", null, x)))) : null;
+      out.append(...[
+        list("New categories", r.new_categories),
+        list("New levels", (r.new_levels || []).map((l) => "Level " + l)),
+        list("Will overwrite these existing tasks", r.updated),
+        list("Will delete", r.mode === "replace" ? r.removed : [], "bad"),
+        list("Warnings", r.warnings)].filter(Boolean));
+    }
+    async function doImport() {
+      const m = modeVal();
+      if (m === "replace" && !confirm("Replace the whole task set with this file? Tasks not in the file are deleted.")) return;
+      const skip = m === "merge" && st.report && st.report.skipped > 0;
+      const q = `mode=${m}` + (level.value ? `&level=${level.value}` : "") + (skip ? "&skip_invalid=1" : "");
+      const res = await fetch(libURL("/api/library/import?" + q), { method: "POST", body: text.value });
+      let j = {};
+      try { j = await res.json(); } catch (e) { /* not JSON */ }
+      if (!res.ok || !j.report) { st.report = j.report || null; st.ok = false; st.error = j.error || "Import failed."; render(); return; }
+      $("#lib-dialog").close();
+      const r = j.report;
+      await libraryChanged(`Imported: ${r.added.length} added, ${r.updated.length} updated, ${r.unchanged} unchanged` +
+        (r.removed.length ? `, ${r.removed.length} deleted` : "") + (r.skipped ? `, ${r.skipped} left out` : "") + ".");
+    }
+
+    function show(n) {
+      st.step = n;
+      render();
+      if (n === 4 && st.checkedFor !== key()) check();
+    }
+    function render() {
+      let body, foot;
+      if (st.step === 1) {
+        body = [
+          h("p", { class: "sub", style: "margin:0" }, `Builds instructions that teach an assistant this app's task format, check types and rules, with two of your tasks as examples. Its brief is the task set's description.`),
+          h("div", { class: "two-col" }, fieldBox("How many tasks", count), fieldBox("Id prefix", prefix, "New ids start with this, so they never clash")),
+          groupBox("Levels", lvBox),
+          d.categories.length ? groupBox("Categories", catBox)
+            : h("p", { class: "note small", style: "margin:0" }, "This task set has no categories yet, so the assistant will propose them from its description."),
+          fieldBox("Also invent a new category for", newCat),
+          fieldBox("Extra instructions", notes),
+        ];
+        foot = [cancel(), h("button", { type: "button", disabled: !d.writable, onclick: () => show(3) }, "I already have a reply"),
+          h("button", { type: "button", class: "primary", onclick: generate }, "Write the prompt →")];
+      } else if (st.step === 2) {
+        body = [
+          h("div", { class: "actions" }, h("b", null, "Prompt"), copyState),
+          outText,
+          h("ol", { class: "steps small" },
+            h("li", null, "Paste the prompt into Claude or any assistant. Use synthetic or anonymised data."),
+            h("li", null, "Copy its whole reply. Code fences and surrounding text are fine."),
+            h("li", null, "Come back here and paste it. Every task is checked before anything changes."))];
+        foot = [back(1), h("button", { type: "button", onclick: copy }, "Copy prompt"),
+          h("button", { type: "button", class: "primary", disabled: !d.writable, onclick: () => show(3) }, "Next: paste the reply →")];
+      } else if (st.step === 3) {
+        body = [
+          h("div", { class: "drop-hint" }, "Paste below, ", h("button", { type: "button", class: "btn-quiet", onclick: pasteClipboard }, "paste from the clipboard"), ", choose a file ", file, ", or drop a file on the window."),
+          text,
+          h("div", { class: "two-col" }, groupBox("Mode", mode), fieldBox("Level for tasks without one", level))];
+        foot = [outText.value ? back(2) : back(1), cancel(),
+          h("button", { type: "button", class: "primary", onclick: () => { if (!text.value.trim()) { text.focus(); return; } show(4); } }, "Check →")];
+      } else {
+        report();
+        const r = st.report;
+        const current = st.checkedFor === key();
+        const n = r && st.ok ? r.added.length + r.updated.length + r.removed.length + (r.new_categories || []).length : 0;
+        const blocked = !!(r && r.skipped && !leave.checked);
+        const label = r && st.ok ? `Import ${r.added.length + r.updated.length} task${r.added.length + r.updated.length === 1 ? "" : "s"}` : "Import";
+        foot = [back(3), cancel(),
+          h("button", { type: "button", class: "primary", disabled: !current || !st.ok || !d.writable || !n || blocked, title: blocked ? "Tick “Leave out” to import the rest" : null, onclick: doImport }, label)];
+        body = [out];
+      }
+      const dlg = openDialog("Add tasks to " + setName, [stepper(), ...body], foot, true);
+      setTimeout(() => {
+        const focus = st.step === 1 ? count : st.step === 3 ? text : null;
+        if (focus && dlg.contains(focus) && document.activeElement !== focus) focus.focus();
+      }, 30);
+    }
+    text.oninput = () => { st.checkedFor = null; };
+    mode.onchange = () => { st.checkedFor = null; };
+    level.onchange = () => { st.checkedFor = null; };
+    show(st.step);
   }
+  const openAIPrompt = () => openAddTasks(1);
+  const openImport = (prefill) => openAddTasks(prefill ? 4 : 3, prefill);
 
   function wireLibrary() {
     $("#lib-new").onclick = () => openTaskEditor(null);
@@ -2129,20 +2734,40 @@
     $("#lib-cat").onchange = (e) => { lib.cat = e.target.value; renderLibTable(); };
     $("#lib-type").onchange = (e) => { lib.type = e.target.value; renderLibTable(); };
     $("#lib-clear").onclick = () => { lib.q = lib.level = lib.cat = lib.type = ""; renderLibFilters(); renderLibTable(); };
+    for (const b of $$("#lib-tabs button")) b.onclick = () => { lib.tab = b.dataset.tab; showLibTab(); };
+    $("#lib-run").onclick = () => {
+      runForm.profiles = new Set([lib.profile]); store.set("runProfiles", [...runForm.profiles]);
+      syncRunLevels(); state.showLive = false; go("run");
+    };
+    $("#side-newset").onclick = () => openNewProfile();
   }
 
   // ---------------------------------------------------------------- routing & boot
-  function go(view) {
-    if (STATIC && view !== "dashboard" && view !== "runs") view = "dashboard";
-    if (view === "tasks") {
-      if (lib.data) renderLibrary();
-      loadLibrary().then(renderLibrary).catch((e) => { $("#lib-summary").textContent = "Could not load the task library: " + e.message; });
-    }
+  // Routes: results/<screen>, run, history, tasks/<task set>. The old #dashboard, #runs and #tasks still work.
+  const VIEWS = ["results", "run", "history", "tasks"];
+  function currentRoute() {
+    return state.view === "results" ? "results/" + state.screen : state.view === "tasks" ? "tasks/" + encodeURIComponent(lib.profile) : state.view;
+  }
+  function go(route) {
+    route = String(route || "").replace(/^#/, "");
+    const slash = route.indexOf("/");
+    let view = slash < 0 ? route : route.slice(0, slash);
+    let sub = "";
+    try { sub = slash < 0 ? "" : decodeURIComponent(route.slice(slash + 1)); } catch (e) { /* bad escape */ }
+    if (view === "dashboard" || !view) view = "results";
+    if (view === "runs") view = "history";
+    if (!VIEWS.includes(view)) view = "results";
+    if (STATIC && (view === "run" || view === "tasks")) view = "results";
+    const before = currentRoute();
+    if (view === "results" && SCREENS.some((s) => s.id === sub)) { state.screen = sub; store.set("screen", sub); }
+    closePop();
+    document.documentElement.classList.remove("side-open");
     state.view = view;
-    for (const t of $$(".tab")) t.setAttribute("aria-selected", t.dataset.view === view ? "true" : "false");
     for (const v of $$(".view")) v.hidden = v.id !== "view-" + view;
-    if (view === "dashboard") renderDashboard();
-    if (view === "runs") renderRuns();
+    $("#tb-results").hidden = view !== "results";
+    setToolbarTitle();
+    if (view === "results") renderDashboard();
+    if (view === "history") renderRuns();
     if (view === "run") {
       renderRunProfiles(); renderLevelChips(); updateEstimate();
       renderProgress();
@@ -2152,15 +2777,45 @@
         selectProvider(((state.info && state.info.providers) || []).some((p) => p.name === saved) ? saved : "ollama");
       }
     }
-    if (!STATIC) { try { history.replaceState(null, "", "#" + view); } catch (e) { /* file URL */ } }
+    if (view === "tasks") {
+      const id = sub || lib.profile;
+      if (id !== lib.profile) {
+        selectLibProfile(id).catch((e) => { $("#lib-summary").textContent = "Could not load the task set: " + e.message; });
+      } else {
+        if (lib.data) renderLibrary();
+        loadLibrary().then(renderLibrary).catch((e) => { $("#lib-summary").textContent = "Could not load the task set: " + e.message; });
+      }
+    }
+    syncSubbar();
+    markSide();
+    renderStageHud();
+    if (currentRoute() !== before) window.scrollTo(0, 0);
+    if (!STATIC) { try { history.replaceState(null, "", "#" + currentRoute()); } catch (e) { /* file URL */ } }
   }
-  async function refreshMeta() { await loadRunsMeta(); if (state.view === "runs") renderRuns(); }
+  function setToolbarTitle() {
+    const t = $("#tb-title");
+    t.innerHTML = "";
+    const scr = SCREENS.find((s) => s.id === state.screen) || SCREENS[0];
+    const [section, page] = state.view === "results" ? ["Results", scr.label] : state.view === "run" ? ["Runs", "New run"]
+      : state.view === "history" ? ["Runs", "History"] : ["Task sets", profileLabel(lib.profile)];
+    t.append(section + "  ›  ", h("b", null, page));
+  }
+  function markSide() {
+    const route = currentRoute();
+    for (const a of $$(".side-item[data-route]")) {
+      const r = a.dataset.route;
+      const on = state.view === "tasks" ? r === "tasks/" + lib.profile : r === route;
+      a.classList.toggle("active", on);
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    }
+  }
+  async function refreshMeta() { await loadRunsMeta(); if (state.view === "history") renderRuns(); }
   async function refreshAll() {
     await loadRunsMeta();
     await ensureLoaded();
     MODEL = null;
-    if (state.view === "dashboard") renderDashboard();
-    if (state.view === "runs") renderRuns();
+    if (state.view === "results") renderDashboard();
+    if (state.view === "history") renderRuns();
   }
 
   function applyTheme(mode) {
@@ -2168,30 +2823,198 @@
     if (mode) root.dataset.theme = mode; else delete root.dataset.theme;
     const dark = mode ? mode === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.themeResolved = dark ? "dark" : "light";
-    if (MODEL && state.view === "dashboard") renderDashboard();
+    const btn = $("#theme-toggle");
+    btn.innerHTML = "";
+    btn.append(icon(dark ? "sun" : "moon"));
+    if (MODEL && state.view === "results") renderDashboard();
+  }
+  function toggleTheme() {
+    const next = document.documentElement.dataset.themeResolved === "dark" ? "light" : "dark";
+    store.set("theme", next); applyTheme(next);
+  }
+  function toggleHelp() {
+    const on = !document.documentElement.classList.contains("show-help");
+    document.documentElement.classList.toggle("show-help", on);
+    $("#help-btn").setAttribute("aria-pressed", String(on));
+    store.set("help", on);
+  }
+  function toggleSidebar() {
+    const root = document.documentElement;
+    if (matchMedia("(max-width: 760px)").matches) root.classList.toggle("side-open");
+    else { root.classList.toggle("side-hidden"); store.set("sideHidden", root.classList.contains("side-hidden")); }
+  }
+  function toast(msg) {
+    const t = h("div", { class: "toast", role: "status" }, msg);
+    $("#toasts").append(t);
+    setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 350); }, 4500);
+  }
+
+  // ---- Stage mode: larger type, calmer glass, ←/→ through the demo order
+  function setStage(on) {
+    state.stage = !!on;
+    document.documentElement.classList.toggle("stage", state.stage);
+    $("#stage-btn").setAttribute("aria-pressed", String(state.stage));
+    if (state.stage && state.view === "results" && !STAGE_ORDER.includes(state.screen)) go("results/" + STAGE_ORDER[0]);
+    else if (state.view === "results") renderDashboard();
+    renderStageHud();
+    if (state.stage) toast("Stage mode: ← and → step through the demo, Esc leaves.");
+  }
+  function stageStep(d) {
+    const i = STAGE_ORDER.indexOf(state.screen);
+    const j = i < 0 ? 0 : Math.max(0, Math.min(STAGE_ORDER.length - 1, i + d));
+    if (STAGE_ORDER[j] !== state.screen) go("results/" + STAGE_ORDER[j]);
+  }
+  function renderStageHud() {
+    const hud = $("#stage-hud");
+    hud.hidden = !state.stage || state.view !== "results";
+    if (hud.hidden) return;
+    hud.innerHTML = "";
+    const i = STAGE_ORDER.indexOf(state.screen);
+    hud.append(h("button", { type: "button", "aria-label": "Previous screen", disabled: i <= 0, onclick: () => stageStep(-1) }, "←"),
+      ...STAGE_ORDER.map((id) => h("button", { type: "button", class: id === state.screen ? "on" : "", onclick: () => go("results/" + id) }, SCREENS.find((s) => s.id === id).label)),
+      h("button", { type: "button", "aria-label": "Next screen", disabled: i >= STAGE_ORDER.length - 1, onclick: () => stageStep(1) }, "→"),
+      h("span", { class: "hud-hint" }, "Esc to leave"));
+  }
+
+  // ---- ⌘K: go to any screen, task set, model or task, or run an action
+  function paletteItems() {
+    const it = [];
+    for (const s of SCREENS) it.push({ label: `${s.label}: ${s.title}`, kind: "Results", icon: s.icon, run: () => go("results/" + s.id) });
+    if (!STATIC) {
+      it.push({ label: "New run", kind: "Runs", icon: "play", run: () => go("run") });
+      for (const p of infoProfiles()) it.push({ label: p.name || p.id, kind: `Task set · ${p.tasks} tasks`, icon: "list", run: () => go("tasks/" + p.id) });
+      if (lib.data && lib.data.writable) it.push({ label: "Add tasks to " + profileLabel(lib.profile), kind: "Action", icon: "plus", run: () => { go("tasks/" + lib.profile); openAddTasks(1); } });
+      if (state.info && state.info.profiles_enabled) it.push({ label: "New task set…", kind: "Action", icon: "plus", run: () => openNewProfile() });
+    }
+    it.push({ label: "History", kind: "Runs", icon: "clock", run: () => go("history") });
+    const dark = document.documentElement.dataset.themeResolved === "dark";
+    it.push({ label: state.stage ? "Leave Stage mode" : "Stage mode", kind: "Action · S", icon: "display", run: () => setStage(!state.stage) });
+    it.push({ label: `Switch to the ${dark ? "light" : "dark"} theme`, kind: "Action", icon: dark ? "sun" : "moon", run: toggleTheme });
+    it.push({ label: (document.documentElement.classList.contains("show-help") ? "Hide" : "Show") + " the help text", kind: "Action · ?", icon: "info", run: toggleHelp });
+    it.push({ label: "Print every results screen", kind: "Action", icon: "grid", run: () => print() });
+    if (MODEL && MODEL.results.length) {
+      for (const c of CONFIGS) it.push({ label: (state.compare.includes(c.key) ? "Stop comparing " : "Compare ") + cfgLabel(c, true), kind: pct(c.stats.acc), icon: "bars",
+        run: () => { if (state.view !== "results" || !(SCREENS.find((s) => s.id === state.screen) || {}).compare) go("results/ranking"); toggleCompare(c.key); } });
+      for (const id of MODEL.tasks.keys()) it.push({ label: "Answers to " + id, kind: "Task", icon: "grid", run: () => { go("results/answers"); openQuickLook(id); } });
+    }
+    return it;
+  }
+  function openPalette() {
+    const dlg = $("#palette");
+    if (dlg.open) { dlg.close(); return; }
+    closePop();
+    dlg.innerHTML = "";
+    const input = h("input", { type: "text", class: "pal-input", placeholder: "Go to a screen, task set, model or task…", "aria-label": "Search", spellcheck: "false", autocomplete: "off" });
+    const list = h("div", { class: "pal-list", role: "listbox" });
+    const items = paletteItems();
+    let sel = 0, shown = [];
+    const run = (it) => { dlg.close(); it.run(); };
+    const draw = () => {
+      const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      shown = items.filter((it) => words.every((w) => (it.label + " " + it.kind).toLowerCase().includes(w))).slice(0, 60);
+      sel = Math.max(0, Math.min(sel, shown.length - 1));
+      list.innerHTML = "";
+      if (!shown.length) list.append(h("div", { class: "pal-empty" }, "Nothing matches."));
+      shown.forEach((it, i) => list.append(h("div", { class: "pal-item" + (i === sel ? " sel" : ""), role: "option", "aria-selected": i === sel ? "true" : "false",
+        onmousemove: () => { if (sel !== i) { sel = i; draw(); } }, onclick: () => run(it) },
+        it.icon ? icon(it.icon) : null, h("span", null, it.label), h("span", { class: "kind" }, it.kind))));
+      const cur = list.children[sel];
+      if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+    };
+    input.oninput = () => { sel = 0; draw(); };
+    input.onkeydown = (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(shown.length - 1, sel + 1); draw(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+      else if (e.key === "Enter") { e.preventDefault(); if (shown[sel]) run(shown[sel]); }
+    };
+    dlg.append(input, list);
+    draw();
+    dlg.showModal();
+    input.focus();
+  }
+
+  // ---- keyboard: shortcuts never take keys from fields, sliders or open dialogs
+  function onKey(e) {
+    const t = e.target;
+    const typing = t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName));
+    const dialogOpen = !!document.querySelector("dialog[open]");
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); return; }
+    if (mod && e.key === "Enter" && state.view === "run" && !state.active && !$("#run-setup").hidden && !dialogOpen) {
+      e.preventDefault(); $("#run-form").requestSubmit(); return;
+    }
+    if (e.key === "Escape") {
+      if (POP.el) { closePop(); e.preventDefault(); return; }
+      if (!dialogOpen && state.stage) setStage(false);
+      return;
+    }
+    if (typing || dialogOpen || mod || e.altKey) return;
+    if (e.key === "s" || e.key === "S") { e.preventDefault(); setStage(!state.stage); }
+    else if (e.key === "?") { e.preventDefault(); toggleHelp(); }
+    else if (state.stage && state.view === "results" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+      e.preventDefault(); stageStep(e.key === "ArrowRight" ? 1 : -1);
+    }
+  }
+
+  // ---- drag a task file onto a task set to add its tasks
+  function wireDrop() {
+    const overlay = $("#drop-overlay");
+    const files = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+    const can = () => !STATIC && state.view === "tasks" && lib.data && lib.data.writable;
+    let depth = 0;
+    addEventListener("dragenter", (e) => { if (!files(e) || !can()) return; depth++; overlay.hidden = false; });
+    addEventListener("dragleave", (e) => { if (!files(e)) return; depth = Math.max(0, depth - 1); if (!depth) overlay.hidden = true; });
+    addEventListener("dragover", (e) => { if (files(e) && can()) e.preventDefault(); });
+    addEventListener("drop", async (e) => {
+      if (!files(e) || !can()) return;
+      e.preventDefault();
+      depth = 0; overlay.hidden = true;
+      const f = e.dataTransfer.files[0];
+      if (f) openAddTasks(4, await f.text());
+    });
   }
 
   async function boot() {
+    for (const el of $$("[data-icon]")) el.prepend(icon(el.dataset.icon));
     applyTheme(store.get("theme", null));
-    $("#theme-toggle").onclick = () => {
-      const next = document.documentElement.dataset.themeResolved === "dark" ? "light" : "dark";
-      store.set("theme", next); applyTheme(next);
-    };
-    const syncIcon = () => { $("#theme-toggle").textContent = document.documentElement.dataset.themeResolved === "dark" ? "☀" : "☾"; };
-    syncIcon();
-    $("#theme-toggle").addEventListener("click", syncIcon);
+    $("#theme-toggle").onclick = toggleTheme;
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(store.get("theme", null)));
-    for (const t of $$(".tab")) t.onclick = () => go(t.dataset.view);
-    $("#live-pill").onclick = () => go("run");
+    if (store.get("help", false)) { document.documentElement.classList.add("show-help"); $("#help-btn").setAttribute("aria-pressed", "true"); }
+    if (store.get("sideHidden", false)) document.documentElement.classList.add("side-hidden");
+    $("#help-btn").onclick = toggleHelp;
+    $("#palette-btn").onclick = openPalette;
+    $("#stage-btn").onclick = () => setStage(!state.stage);
+    $("#side-toggle").onclick = toggleSidebar;
+    $("#scope-btn").onclick = (e) => openPop($("#scope-pop"), e.currentTarget, renderScopePop, "scope");
+    $("#filters-btn").onclick = (e) => openPop($("#filter-pop"), e.currentTarget, null, "filters");
+    $("#cols-btn").onclick = (e) => openPop($("#menu-pop"), e.currentTarget, renderColsMenu, "cols");
+    $("#pareto-toggle").onclick = () => {
+      const table = $("#pareto-box").hidden = !$("#pareto-box").hidden;
+      $("#pareto-table").hidden = !table;
+      $("#pareto-toggle").textContent = table ? "Show as chart" : "Show as table";
+    };
+    const ql = $("#quicklook");
+    ql.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); quickLookStep(e.key === "ArrowDown" ? 1 : -1); }
+    });
+    ql.addEventListener("close", () => { state.matrixSel = null; for (const td of $$(".matrix td.sel")) td.classList.remove("sel"); });
+    for (const dlg of [ql, $("#palette")]) dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); // click outside closes
+    document.addEventListener("keydown", onKey);
+    addEventListener("hashchange", () => { if (location.hash.slice(1) !== currentRoute()) go(location.hash.slice(1)); });
+    // print every results screen: draw them all first, so no chart is 0 × 0
+    addEventListener("beforeprint", () => { document.documentElement.classList.add("print-all"); if (MODEL) { chartDefaults(); renderScreen(); } });
+    addEventListener("afterprint", () => { document.documentElement.classList.remove("print-all"); if (state.view === "results") renderDashboard(); });
 
     if (STATIC) {
-      $$('.tab[data-view="run"], .tab[data-view="tasks"]').forEach((t) => (t.hidden = true));
+      $("#side-group-sets").hidden = true;
+      $$('#side-group-runs [data-route="run"]').forEach((t) => (t.hidden = true));
+      $("#open-btn").textContent = "Open in results";
       applyCategories(STATIC.categories);
       if (STATIC.profiles) Object.assign(PROFILE_NAME, STATIC.profiles);
       const gen = STATIC.generated ? new Date(STATIC.generated).toLocaleString() : "";
       const note = $("#static-note");
       note.hidden = false;
-      note.textContent = `Standalone report generated ${gen} by llm-bench · ${STATIC.runs.length} run${STATIC.runs.length === 1 ? "" : "s"}. All charts are interactive; nothing is sent anywhere.`;
+      note.textContent = `Standalone report · generated ${gen} by llm-bench · ${STATIC.runs.length} run${STATIC.runs.length === 1 ? "" : "s"}. All charts are interactive; nothing is sent anywhere.`;
     } else {
       try { state.info = await api("/api/info"); } catch (e) { /* server not reachable */ }
       if (state.info) applyInfo();
@@ -2200,13 +3023,14 @@
         const a = state.info.active;
         state.active = { id: a.id, name: a.name, done: (a.results || []).length, total: a.total };
         state.feed = (a.results || []).slice(-200);
+        resetLanes();
+        for (const r of a.results || []) addToLanes(r);
+        state.showLive = true;
+        renderProgress();
       }
       // run form wiring
+      for (const b of $$("#where-seg button")) b.onclick = () => selectKind(b.dataset.kind);
       const sel = $("#provider-select");
-      const provs = (state.info && state.info.providers) || [{ name: "ollama", label: "Ollama (local)", local: true }];
-      const local = h("optgroup", { label: "On this computer" }), cloud = h("optgroup", { label: "Cloud (free tiers)" });
-      for (const p of provs) (p.local ? local : cloud).append(h("option", { value: p.name }, p.label + (p.key_set ? " ✓" : "")));
-      sel.append(local, cloud);
       sel.onchange = () => selectProvider(sel.value);
       $("#or-free").onchange = loadModels;
       $("#p-key").onchange = loadModels;
@@ -2242,7 +3066,7 @@
           } catch (ex) { alert(`${f.name}: ${ex.message}`); }
         }
         e.target.value = "";
-        if (ok) { selectionChanged(); await refreshAll(); }
+        if (ok) { selectionChanged(); await refreshAll(); toast(`Imported ${ok} run${ok === 1 ? "" : "s"}.`); }
       };
       $("#report-btn").onclick = () => {
         const ids = [...state.selectedRuns];
@@ -2250,18 +3074,19 @@
         location.href = "/api/report?ids=" + ids.join(",");
       };
       wireLibrary();
+      wireDrop();
+      renderSideSets();
       connectEvents();
     }
-    $("#open-btn").onclick = async () => { selectionChanged(); await ensureLoaded(); MODEL = null; go("dashboard"); };
+    $("#open-btn").onclick = async () => { selectionChanged(); await ensureLoaded(); MODEL = null; go("results/" + state.screen); };
 
     await loadRunsMeta();
     await ensureLoaded();
-    const start = (location.hash || "").slice(1);
-    go(["dashboard", "run", "runs", "tasks"].includes(start) ? start : (state.runsMeta.length ? "dashboard" : (STATIC ? "dashboard" : "run")));
+    go((location.hash || "").slice(1) || "results/" + state.screen);
   }
 
   // test hook for automated checks
-  window.__bench = { state, buildModel: () => buildModel(), stats, configsOf };
+  window.__bench = { state, buildModel: () => buildModel(), stats, configsOf, go, simulate: handleEvent };
   boot().catch((e) => {
     console.error(e);
     const empty = $("#dash-empty");
