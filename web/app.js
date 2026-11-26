@@ -2790,7 +2790,7 @@
     markSide();
     renderStageHud();
     if (currentRoute() !== before) window.scrollTo(0, 0);
-    if (!STATIC) { try { history.replaceState(null, "", "#" + currentRoute()); } catch (e) { /* file URL */ } }
+    try { history.replaceState(null, "", "#" + currentRoute()); } catch (e) { /* some browsers refuse on file URLs */ }
   }
   function setToolbarTitle() {
     const t = $("#tb-title");
@@ -3000,6 +3000,13 @@
     ql.addEventListener("close", () => { state.matrixSel = null; for (const td of $$(".matrix td.sel")) td.classList.remove("sel"); });
     for (const dlg of [ql, $("#palette")]) dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); // click outside closes
     document.addEventListener("keydown", onKey);
+    // sidebar links navigate directly: a link to the hash already in the address bar fires no hashchange
+    $("#sidebar").addEventListener("click", (e) => {
+      const a = e.target.closest("a.side-item");
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // modified clicks open a new tab as usual
+      e.preventDefault();
+      go(a.dataset.route || (a.getAttribute("href") || "").slice(1));
+    });
     addEventListener("hashchange", () => { if (location.hash.slice(1) !== currentRoute()) go(location.hash.slice(1)); });
     // print every results screen: draw them all first, so no chart is 0 × 0
     addEventListener("beforeprint", () => { document.documentElement.classList.add("print-all"); if (MODEL) { chartDefaults(); renderScreen(); } });
