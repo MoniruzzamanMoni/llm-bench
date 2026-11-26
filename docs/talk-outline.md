@@ -10,6 +10,9 @@ This file maps each slide to what the app must show, so the app work follows fro
 The three live demo apps (`gitask`, `ask` and `redact`) are planned in [example-projects.md](example-projects.md) and
 built in [examples/apps/](../examples/apps/README.md). The slides don't cover them yet.
 
+A dashboard redesign that turns slide 6 into a straight path through the app, with a Stage mode for the projector, is
+planned in [ux-redesign.md](ux-redesign.md).
+
 **Status**
 
 | Mark | Meaning |

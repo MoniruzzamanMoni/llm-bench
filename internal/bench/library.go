@@ -643,6 +643,11 @@ type ImportOptions struct {
 	DryRun bool
 	// Level is used for tasks without a level (e.g. a plain level-NN.json).
 	Level int
+	// SkipInvalid imports the valid tasks and lists the invalid ones in the
+	// report's Errors, instead of refusing the whole import. Merge mode only:
+	// in replace mode a skipped task would silently drop out of the library.
+	// An import with no valid task is still refused.
+	SkipInvalid bool
 }
 
 // ImportReport says what an import changed (or would change).
@@ -659,6 +664,8 @@ type ImportReport struct {
 	Levels     []int    `json:"new_levels"`
 	Warnings   []string `json:"warnings"`
 	Errors     []Issue  `json:"errors"`
+	// Skipped counts the tasks left out by SkipInvalid.
+	Skipped int `json:"skipped"`
 }
 
 // ParseBundle reads any accepted import shape: a Bundle object, a bare array
@@ -703,7 +710,7 @@ func ParseBundle(data []byte) (Bundle, error) {
 }
 
 // Import adds tasks from data. Nothing changes when any task is invalid: the
-// report lists every problem instead.
+// report lists every problem instead (unless opt.SkipInvalid).
 func (l *Library) Import(data []byte, opt ImportOptions) (ImportReport, error) {
 	rep := ImportReport{DryRun: opt.DryRun, Mode: "merge", Added: []string{}, Updated: []string{}, Removed: []string{},
 		Categories: []string{}, Levels: []int{}, Warnings: []string{}, Errors: []Issue{}}
@@ -790,7 +797,14 @@ func (l *Library) Import(data []byte, opt ImportOptions) (ImportReport, error) {
 		incoming = append(incoming, t)
 	}
 	if len(rep.Errors) > 0 {
-		return rep, &ValidationError{Issues: rep.Errors}
+		if !opt.SkipInvalid || opt.Replace || len(incoming) == 0 {
+			return rep, &ValidationError{Issues: rep.Errors}
+		}
+		for _, e := range rep.Errors {
+			if e.Index >= 0 {
+				rep.Skipped++
+			}
+		}
 	}
 
 	var tasks []Task

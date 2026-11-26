@@ -249,6 +249,27 @@ func TestLibraryImportExport(t *testing.T) {
 	if _, err := lib.Import([]byte(`{"tasks": []}`), ImportOptions{Replace: true}); err == nil {
 		t.Error("replacing with nothing must be refused")
 	}
+
+	// SkipInvalid imports the valid tasks and lists the rest; replace mode and
+	// an import with nothing valid are still refused
+	if _, err := lib.Import([]byte(bad), ImportOptions{SkipInvalid: true, Replace: true}); !errors.As(err, &ve) {
+		t.Errorf("replace with invalid tasks must be refused even with SkipInvalid: %v", err)
+	}
+	rep, err = lib.Import([]byte(bad), ImportOptions{SkipInvalid: true, DryRun: true})
+	if err != nil || rep.Applied || rep.Skipped != 2 || len(rep.Added) != 1 {
+		t.Fatalf("skip invalid, dry run: %+v %v", rep, err)
+	}
+	rep, err = lib.Import([]byte(bad), ImportOptions{SkipInvalid: true})
+	if err != nil || !rep.Applied || rep.Skipped != 2 || len(rep.Errors) != 2 || len(rep.Added) != 1 {
+		t.Fatalf("skip invalid: %+v %v", rep, err)
+	}
+	if _, ok := lib.ByID()["ok-1"]; !ok {
+		t.Error("the valid task was not imported")
+	}
+	allBad := `[{"id": "bad-3", "level": 2, "category": "math", "prompt": "2+2?", "check": {"type": "equals", "expected": "4"}, "gold": "5"}]`
+	if _, err := lib.Import([]byte(allBad), ImportOptions{SkipInvalid: true}); !errors.As(err, &ve) {
+		t.Errorf("an import with nothing valid must be refused: %v", err)
+	}
 }
 
 func TestLibraryReadOnly(t *testing.T) {

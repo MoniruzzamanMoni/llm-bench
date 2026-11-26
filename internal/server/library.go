@@ -257,7 +257,8 @@ func (s *Server) exportLibrary(w http.ResponseWriter, r *http.Request) {
 }
 
 // importLibrary takes a bundle or task array as the body.
-// Query: mode=merge|replace, dry_run=1, level=N (for tasks without a level).
+// Query: mode=merge|replace, dry_run=1, level=N (for tasks without a level),
+// skip_invalid=1 (merge only: import the valid tasks, report the rest).
 func (s *Server) importLibrary(w http.ResponseWriter, r *http.Request) {
 	lib, ok := s.libFor(w, r)
 	if !ok {
@@ -269,7 +270,7 @@ func (s *Server) importLibrary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	opt := bench.ImportOptions{Replace: q.Get("mode") == "replace", DryRun: q.Get("dry_run") == "1"}
+	opt := bench.ImportOptions{Replace: q.Get("mode") == "replace", DryRun: q.Get("dry_run") == "1", SkipInvalid: q.Get("skip_invalid") == "1"}
 	if lv := q.Get("level"); lv != "" {
 		if opt.Level, err = strconv.Atoi(lv); err != nil {
 			writeError(w, http.StatusBadRequest, "bad level")
