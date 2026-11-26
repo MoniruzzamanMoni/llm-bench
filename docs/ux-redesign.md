@@ -11,9 +11,26 @@ proposed answers to §11. Where the build differs from this plan:
   routes of their own.
 - **Popover menus:** View options, Columns and the compare "+ Add" stay small menus.
 - **Bench card:** wide, because its task table needs the room.
-- **Run setup:** Provider and More settings are folded tiles inside the card, not cards of their own.
+- **Run setup:** More settings is a folded tile inside the card, not a card of its own.
 - **Dock:** its centre button is "Create" on New bench, as well as "Start" on Run setup.
 - **Not yet updated:** the README, the talk outline and `examples/apps/README.md` still name the old tabs.
+
+After the first review (2026-11-27):
+
+- **More room to scroll:** a slimmer header and a one-row dock (icon and label side by side, 54 px instead of 88 px),
+  and a taller card. The scrolling body gained 70–117 px, depending on the screen.
+- **Home:** the eyebrow is the app's name, "LLM Bench", with the Ollama status beside it. The week strip and its tiles
+  are gone. In their place:
+  - four numbers: benches (and tasks), runs (and the last one), models tested (and answers), and the pass rate;
+  - "Best on <bench>": the top five models by pass rate on one bench, with passed and failed counts and a bar. The bench
+    is the newest run's, with chips to switch. Models with under a quarter of the most-tested model's answers (and
+    under 10) are left out, and the card says how many. "See the full ranking →" opens Result on every run of that bench;
+  - a tile for the run in progress, or "Run the built-in Default bench" when there are no runs.
+- **Benches:** titled "Manage your benches." **Create new bench** and **Import bench…** are buttons above the list,
+  not tiles in it. Import reads an exported task file (or an AI reply), fills New bench with its name, description,
+  system prompt and tasks, gives it an unused id, and waits for Create.
+- **Run setup:** **Where** (This Mac or Cloud, the provider, its address and key) is an open tile at the top, above the
+  levels. Each visit starts on This Mac; Cloud remembers its last provider.
 
 [design-system.md](design-system.md), the analysis of an earlier reference, is superseded by §1.
 

@@ -16,12 +16,13 @@
   <!-- ============ HOME ============ -->
   <section class="cv" data-card="home" aria-label="Home" hidden>
     <header class="cv-head">
-      <div class="cv-row"><div class="cv-eyebrow"><span class="cv-crumb" id="home-date"></span></div><div class="cv-top" id="home-status"></div></div>
+      <div class="cv-row"><div class="cv-brand">LLM Bench</div><div class="cv-top" id="home-status"></div></div>
       <h1 class="cv-title">Your benches, in focus.</h1>
     </header>
     <div class="cv-body">
-      <div class="strip" id="home-strip" role="group" aria-label="This week"></div>
-      <div class="tiles" id="home-tiles"></div>
+      <div class="tiles" id="home-now"></div>
+      <div class="strip stats" id="home-stats" role="group" aria-label="At a glance"></div>
+      <div class="tiles" id="home-models"></div>
     </div>
     <footer class="cv-foot"></footer>
   </section>
@@ -30,9 +31,17 @@
   <section class="cv" data-card="benches" aria-label="Benches" hidden>
     <header class="cv-head">
       <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="benches-crumb">BENCHES</span></div></div>
-      <h1 class="cv-title">Your benches.</h1>
+      <h1 class="cv-title">Manage your benches.</h1>
     </header>
-    <div class="cv-body"><div class="tiles" id="benches-list"></div></div>
+    <div class="cv-body">
+      <div class="cv-actions start">
+        <button type="button" class="primary" id="bench-new">＋ Create new bench</button>
+        <button type="button" id="bench-import" title="A task file exported from a bench, or an AI reply with a ```json block">Import bench…</button>
+        <span class="muted small" id="benches-note"></span>
+        <input type="file" id="bench-file" accept=".json,.txt,.md,application/json,text/plain" hidden>
+      </div>
+      <div class="tiles" id="benches-list"></div>
+    </div>
     <footer class="cv-foot"></footer>
   </section>
 
@@ -44,12 +53,13 @@
     </header>
     <div class="cv-body">
       <form id="nb-form" class="tiles" autocomplete="off">
+        <div class="note" id="nb-note"></div>
         <div class="tile tile-form">
           <label class="field"><span>Name</span><input type="text" id="nb-name" placeholder="e.g. Inbox"></label>
           <label class="field"><span>What should the models be good at?</span>
             <textarea id="nb-desc" rows="2" placeholder="e.g. Read a work email and say what it asks for, and by when. An AI assistant uses this as its brief."></textarea></label>
         </div>
-        <div class="tile tile-form">
+        <div class="tile tile-form" id="nb-shape">
           <div class="count-row">
             <div><div class="t-title">Levels</div><div class="t-sub">from easy to hard, up to 20</div></div>
             <div class="counter"><button type="button" class="round" data-count="levels" data-d="-1" aria-label="Fewer levels">−</button><output id="nb-levels">5</output><button type="button" class="round" data-count="levels" data-d="1" aria-label="More levels">+</button></div>
@@ -60,7 +70,7 @@
           </div>
           <div class="cat-names" id="nb-catnames"></div>
         </div>
-        <details class="tile tile-more">
+        <details class="tile tile-more" id="nb-more">
           <summary>More: id, system prompt, start from…</summary>
           <div class="fold-body">
             <label class="field"><span>Id <span class="muted">(folder name)</span></span><input type="text" id="nb-id" spellcheck="false" placeholder="made from the name"></label>
@@ -186,6 +196,25 @@
     </header>
     <div class="cv-body">
       <form class="tiles" id="run-form" autocomplete="off">
+        <div class="tile tile-col" id="where-tile">
+          <div class="tile-head"><span class="t-title">Where</span>
+            <div class="actions">
+              <div class="seg" id="where-seg" role="group" aria-label="Local or cloud">
+                <button type="button" data-kind="local" aria-pressed="true">This Mac</button>
+                <button type="button" data-kind="cloud" aria-pressed="false">Cloud</button>
+              </div>
+              <select id="provider-select" aria-label="Provider"></select>
+            </div>
+          </div>
+          <p class="muted small" id="provider-note"></p>
+          <div id="remote-options" hidden>
+            <label class="field" id="url-field"><span>Server address</span>
+              <input type="text" id="p-url" autocomplete="off" spellcheck="false" placeholder="http://localhost:1234/v1"></label>
+            <label class="field" id="key-field"><span>API key <span class="muted" id="key-state"></span></span>
+              <input type="password" id="p-key" autocomplete="off" placeholder="only needed if the key variable is not set"></label>
+            <label class="check" id="free-field"><input type="checkbox" class="switch" id="or-free" checked> Free models only</label>
+          </div>
+        </div>
         <div class="strip strip-wrap">
           <div class="chips" id="level-chips" role="group" aria-label="Levels"></div>
           <div class="presets">
@@ -226,26 +255,6 @@
           </div>
           <p class="t-sub" style="margin:0">Tick several thinking modes or prompts to compare them in one run.</p>
         </div>
-        <details class="tile tile-more">
-          <summary>Where: <span id="provider-summary">Ollama</span></summary>
-          <div class="fold-body">
-            <div class="actions">
-              <div class="seg" id="where-seg" role="group" aria-label="Local or cloud">
-                <button type="button" data-kind="local" aria-pressed="true">This Mac</button>
-                <button type="button" data-kind="cloud" aria-pressed="false">Cloud</button>
-              </div>
-              <select id="provider-select" aria-label="Provider"></select>
-            </div>
-            <p class="muted small" id="provider-note"></p>
-            <div id="remote-options" hidden>
-              <label class="field" id="url-field"><span>Server address</span>
-                <input type="text" id="p-url" autocomplete="off" spellcheck="false" placeholder="http://localhost:1234/v1"></label>
-              <label class="field" id="key-field"><span>API key <span class="muted" id="key-state"></span></span>
-                <input type="password" id="p-key" autocomplete="off" placeholder="only needed if the key variable is not set"></label>
-              <label class="check" id="free-field"><input type="checkbox" class="switch" id="or-free" checked> Free models only</label>
-            </div>
-          </div>
-        </details>
         <details class="tile tile-more">
           <summary>More settings: repetitions, temperature, tokens, timeout, name, pacing</summary>
           <div class="fold-body">

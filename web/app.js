@@ -157,7 +157,7 @@
     level: 1,                   // the Level card's level
     graph: "strengths",         // the last Graphs sub-tab
     excluded: new Set(),        // configurations left out of the result (Choose models)
-    homeDay: null,              // the day picked in Home's week strip
+    homeBench: null,            // the bench Home ranks models on
     ollama: null,               // {ok, n}: whether Ollama answered at start
     runsMeta: [],               // list from the server
     loaded: new Map(),          // runId -> full run file
@@ -1856,7 +1856,6 @@
     fillProviderSelect(kind);
     store.set("provider-" + kind, name);
     $("#provider-select").value = name;
-    $("#provider-summary").textContent = `${kind === "local" ? "This Mac" : "Cloud"} · ${p.label || name}`;
     $("#remote-options").hidden = name === "ollama";
     $("#url-field").hidden = !p.url_editable;
     $("#p-url").value = p.base_url || "";
@@ -2040,6 +2039,7 @@
       if (!state.active || state.active.id !== ev.run_id) {
         state.active = { id: ev.run_id, name: "", done: 0, total: ev.total };
         state.feed = []; resetLanes(); state.lastFinished = null;
+        if (top() === "home") setTimeout(renderHome); // Home shows the run in progress
       }
       state.active.done = ev.done; state.active.total = ev.total;
       (state.feed = state.feed || []).push(ev.result);
@@ -2965,74 +2965,123 @@
   }
   const excerpt = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 
-  // ---- Home: where am I, and what's next
+  // ---- Home: the numbers that matter, and which models pass most
+  const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+  const ago = (d) => {
+    if (!d) return "";
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const day = new Date(d); day.setHours(0, 0, 0, 0);
+    const diff = Math.round((today - day) / 864e5);
+    return diff === 0 ? "today" : diff === 1 ? "yesterday" : diff < 7 ? "on " + day.toLocaleDateString([], { weekday: "long" })
+      : "on " + day.toLocaleDateString([], { day: "numeric", month: "short" });
+  };
+  const setsOf = (r) => (r.profiles && r.profiles.length ? r.profiles : ["default"]);
+  let homeLoading = null;
+  // Home needs every finished run of the bench it shows; fetch the missing ones once, then draw again
+  function loadForHome(ids) {
+    const need = ids.filter((id) => !state.loaded.has(id)).slice(0, 40);
+    if (STATIC || homeLoading || !need.length) return !!homeLoading;
+    homeLoading = Promise.all(need.map((id) => api("/api/runs/" + id).then((r) => state.loaded.set(id, r)).catch(() => {})))
+      .then(() => { homeLoading = null; if (top() === "home") renderHome(); });
+    return true;
+  }
   function renderHome() {
-    const now = new Date();
-    $("#home-date").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
     const st = $("#home-status");
     st.innerHTML = "";
     if (STATIC) st.append(h("span", { class: "conn" }, "Offline report"));
     else if (state.ollama) st.append(h("span", { class: "conn" + (state.ollama.ok ? " ok" : "") },
       state.ollama.ok ? `Ollama · ${state.ollama.n} model${state.ollama.n === 1 ? "" : "s"}` : "Ollama isn’t running"));
-    // the week strip: this week, or the newest run's week when this week has none
-    const dayKey = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
-    const byDay = new Map();
-    for (const r of state.runsMeta) if (r.created) { const k = dayKey(r.created); byDay.set(k, (byDay.get(k) || []).concat(r)); }
-    const today = dayKey(now);
-    const mondayOf = (t) => { const x = new Date(t); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dayKey(x); };
-    const week = (start) => Array.from({ length: 7 }, (_, i) => { const x = new Date(start); x.setDate(x.getDate() + i); return dayKey(x); });
-    const newest = state.runsMeta.find((r) => r.created);
-    let days = week(mondayOf(today));
-    if (!days.some((k) => byDay.has(k)) && newest) days = week(mondayOf(dayKey(newest.created)));
-    const sel = state.homeDay != null && days.includes(state.homeDay) ? state.homeDay : days.includes(today) && (byDay.has(today) || !newest) ? today : newest ? dayKey(newest.created) : today;
-    const strip = $("#home-strip");
-    strip.innerHTML = "";
-    for (const k of days) {
-      const d = new Date(k), n = (byDay.get(k) || []).length;
-      strip.append(h("button", { type: "button", class: "day" + (k === sel ? " on" : ""), "aria-pressed": k === sel ? "true" : "false",
-        title: n ? `${n} run${n === 1 ? "" : "s"}` : "No runs", onclick: () => { state.homeDay = k; renderHome(); } },
-        h("span", { class: "lab" }, d.toLocaleDateString([], { weekday: "short" })), h("span", { class: "num" }, d.getDate()), h("span", { class: "dot" + (n ? " has" : "") })));
-    }
-    const tiles = $("#home-tiles");
-    tiles.innerHTML = "";
-    // the picked day's runs
-    const dayRuns = byDay.get(sel) || [];
-    if (dayRuns.length) tiles.append(tile({ icon: "clock",
-      title: `${dayRuns.length} run${dayRuns.length === 1 ? "" : "s"} ${sel === today ? "today" : "on " + new Date(sel).toLocaleDateString([], { weekday: "long" })}`,
-      sub: dayRuns.slice(0, 3).map((r) => r.name || r.id).join(" · "), onclick: dayRuns.length === 1 ? () => openRun(dayRuns[0].id) : () => openCard("runs") }));
-    // the pick for the runs ticked now
-    const has = computeDashboard();
-    if (has && state.filters.profile !== "__all") {
-      const best = computePick().ok[0];
-      tiles.append(best
-        ? tile({ icon: "star", title: "Use " + best.c.model, sub: `${profileLabel(state.filters.profile)} · ${pct(best.c.stats.acc)} · ${secs(best.c.stats.avgSec)} per answer` + (best.size ? " · " + gb(best.size) : ""),
-          onclick: () => { state.screen = "pick"; openCard("result"); } })
-        : tile({ icon: "star", title: "Nothing fits your limits", sub: `${profileLabel(state.filters.profile)} · open Pick to see the closest model`, onclick: () => { state.screen = "pick"; openCard("result"); } }));
-    } else if (has) tiles.append(tile({ icon: "star", title: "All benches, side by side", sub: "Open the result", onclick: () => openCard("result") }));
-    // the run going on now, or the latest one
+    const runs = state.runsMeta.filter((r) => r.status !== "running");
+    // now: a run in progress, or the way to a first run
+    const now = $("#home-now");
+    now.innerHTML = "";
     const a = state.active;
-    if (a) tiles.append(tile({ icon: "play", title: `${a.name || "A run"} is running`, sub: `${a.done || 0} of ${a.total || 0} answers`, onclick: () => setStack(["home", "running"]) }));
-    else if (newest && !dayRuns.includes(newest)) tiles.append(tile({ icon: "clock", title: "Last run: " + (newest.name || newest.id),
-      sub: [(newest.profiles || ["default"]).map(profileLabel).join(", "), newest.scored ? pct(newest.passed / newest.scored) + " passed" : "", dayOf(newest.created)].filter(Boolean).join(" · "),
-      onclick: () => openRun(newest.id) }));
-    if (STATIC) tiles.append(tile({ icon: "layers", title: `${state.runsMeta.length} run${state.runsMeta.length === 1 ? "" : "s"} in this report`, sub: "Open one, or combine them", onclick: () => openCard("runs") }));
-    else {
-      const profs = infoProfiles(), tasks = profs.reduce((s, p) => s + (p.tasks || 0), 0);
-      tiles.append(tile({ icon: "list", title: `${profs.length} bench${profs.length === 1 ? "" : "es"}`, sub: `${tasks} tasks · create, fill and run them`, onclick: () => openCard("benches") }));
-      if (!state.runsMeta.length) tiles.append(tile({ icon: "play", title: "Run the built-in Default bench", sub: "100 tasks, 10 levels: a quick first look at your models",
-        onclick: () => runBench("default") }));
+    if (a) now.append(tile({ icon: "play", title: `${a.name || "A run"} is running`, sub: "Open it to watch the answers come in", onclick: () => setStack(["home", "running"]) }));
+    else if (!runs.length && !STATIC) now.append(tile({ icon: "play", title: "Run the built-in Default bench", sub: "100 tasks, 10 levels: a quick first look at your models",
+      onclick: () => runBench("default") }));
+    // at a glance: four numbers
+    const sum = (k) => runs.reduce((s, r) => s + (r[k] || 0), 0);
+    const scored = sum("scored"), passed = sum("passed");
+    const models = new Set(runs.flatMap((r) => r.models || []));
+    const benches = STATIC ? [...new Set(runs.flatMap(setsOf))] : infoProfiles();
+    const tasks = STATIC ? 0 : benches.reduce((s, p) => s + (p.tasks || 0), 0);
+    const newest = runs.find((r) => r.created);
+    const stat = (lab, value, sub, onclick, title) => h(onclick ? "button" : "div", { type: onclick ? "button" : null, class: "stat", onclick, title },
+      h("span", { class: "lab" }, lab), h("span", { class: "num" }, value), h("span", { class: "cnt" }, sub));
+    const stats = $("#home-stats");
+    stats.innerHTML = "";
+    stats.append(
+      stat("Benches", benches.length.toLocaleString(), STATIC ? "in this report" : plural(tasks, "task"), STATIC ? null : () => openCard("benches"), "Open your benches"),
+      stat("Runs", runs.length.toLocaleString(), newest ? "last " + ago(newest.created) : "none yet", () => openCard("runs"), "Open your runs"),
+      stat("Models tested", models.size.toLocaleString(), plural(scored, "answer"), runs.length ? () => openCard("runs") : null, "Open your runs"),
+      stat("Pass rate", scored ? pct(passed / scored) : "–", scored ? `${plural(scored - passed, "answer")} failed` : "no answers yet", null,
+        "Every checked answer of every run. Errors (timeouts, rate limits) are not answers and are left out."));
+    // which models pass most, on one bench
+    const box = $("#home-models");
+    box.innerHTML = "";
+    const withRuns = [...new Set(runs.flatMap(setsOf))];
+    if (!withRuns.length) return;
+    if (!withRuns.includes(state.homeBench)) state.homeBench = newest ? setsOf(newest)[0] : withRuns[0];
+    const bench = state.homeBench;
+    const benchRuns = runs.filter((r) => setsOf(r).includes(bench));
+    const loading = loadForHome(benchRuns.map((r) => r.id));
+    const lenient = state.filters.scoring === "lenient";
+    const per = new Map();
+    for (const r of benchRuns) {
+      const run = state.loaded.get(r.id);
+      for (const x of (run && run.results) || []) {
+        if (x.skipped || x.error || (x.profile && x.profile !== "default" ? x.profile : "default") !== bench) continue;
+        const m = per.get(x.model) || per.set(x.model, { model: x.model, n: 0, p: 0 }).get(x.model);
+        m.n++;
+        if (lenient && x.lenient_pass != null ? x.lenient_pass : x.pass) m.p++;
+      }
     }
+    const rows = [...per.values()];
+    // a model with a handful of answers shouldn't top the list: rank those with at least a quarter of the most-tested one's answers (10+)
+    const maxN = Math.max(0, ...rows.map((m) => m.n)), minN = Math.min(maxN, Math.max(10, Math.ceil(maxN / 4)));
+    const ranked = rows.filter((m) => m.n >= minN).sort((x, y) => y.p / y.n - x.p / x.n || y.n - x.n);
+    const head = h("div", { class: "tile-head" },
+      h("div", null, h("div", { class: "t-title" }, "Best on " + profileLabel(bench)),
+        h("div", { class: "t-sub" }, `Pass rate per model, over ${plural(benchRuns.length, "run")} of this bench`)),
+      withRuns.length > 1 ? h("div", { class: "chips" }, withRuns.map((p) => h("button", { type: "button", class: "chip", "aria-pressed": p === bench ? "true" : "false",
+        onclick: () => { state.homeBench = p; renderHome(); } }, profileLabel(p)))) : null);
+    const list = h("div", { class: "mlist" });
+    if (!ranked.length) list.append(h("p", { class: "muted" }, loading ? "Loading the runs…" : "No checked answers on this bench yet."));
+    ranked.slice(0, 5).forEach((m, i) => {
+      const r = m.p / m.n;
+      list.append(h("div", { class: "mrow", title: `${m.model}: ${m.p} of ${m.n} answers passed` },
+        h("span", { class: "rk" }, i + 1),
+        h("div", { class: "nm" }, h("div", { class: "mono" }, m.model), h("div", { class: "t-small" }, `${m.p.toLocaleString()} passed · ${(m.n - m.p).toLocaleString()} failed`)),
+        h("div", { class: "mbar", role: "img", "aria-label": pct(r) + " passed" }, h("i", { style: `width:${(r * 100).toFixed(1)}%` })),
+        h("span", { class: "pc" }, pct(r))));
+    });
+    const left = rows.length - ranked.length;
+    const foot = h("div", { class: "cv-actions spread" },
+      h("span", { class: "t-small" }, left ? `${plural(left, "model")} with under ${minN} answers left out` : ""),
+      h("button", { type: "button", onclick: () => openBenchResult(bench, benchRuns) },
+        "See the full ranking →"));
+    box.append(h("div", { class: "tile tile-col" }, head, list, ranked.length ? foot : null));
+  }
+  // every run of one bench, ranked
+  async function openBenchResult(bench, runs) {
+    state.selectedRuns = new Set(runs.map((r) => r.id));
+    state.filters.profile = bench; state.excluded.clear(); state.compare = []; state.slots.clear();
+    state.screen = "ranking"; store.set("screen", "ranking");
+    selectionChanged();
+    await ensureLoaded();
+    MODEL = null;
+    setStack(["home", "runs", "result"]);
   }
 
-  // ---- Benches: the list, and a way to create one
+  // ---- Benches: create or import one, and the list
   function renderBenches() {
     const profs = infoProfiles();
     $("#benches-crumb").textContent = `Benches · ${profs.length}`;
+    const enabled = !!(state.info && state.info.profiles_enabled);
+    $("#bench-new").disabled = $("#bench-import").disabled = !enabled;
+    $("#benches-note").textContent = enabled ? "" : "Start the app with -profiles <folder> to create or import benches.";
     const box = $("#benches-list");
     box.innerHTML = "";
-    const enabled = !!(state.info && state.info.profiles_enabled);
-    box.append(tile({ icon: "plus", title: "Create new bench", sub: enabled ? "Name it, set its levels and categories, then fill it level by level" : "Start the app with -profiles <folder> to create benches",
-      onclick: () => openCard("newbench"), disabled: !enabled }));
     for (const p of profs) {
       const nl = new Set([...Object.keys(p.levels || {}).map(Number), ...(p.level_info || []).map((x) => x.level)]).size;
       const nc = (p.categories || []).length;
@@ -3092,9 +3141,58 @@
     };
     $("#nb-name").oninput = () => { if (!nb.idTouched) $("#nb-id").value = slug($("#nb-name").value); };
     $("#nb-id").oninput = () => { nb.idTouched = !!$("#nb-id").value; };
-    $("#nb-start").onchange = () => { $("#nb-bundle").hidden = startMode() !== "import"; };
-    $("#nb-from").onchange = () => { $('#nb-start input[value="copy"]').checked = true; $("#nb-bundle").hidden = true; };
+    $("#nb-start").onchange = syncStartMode;
+    $("#nb-from").onchange = () => { $('#nb-start input[value="copy"]').checked = true; syncStartMode(); };
     $("#nb-form").onsubmit = createBench;
+    $("#bench-new").onclick = () => { if (nb.imported) resetNewBench(); openCard("newbench"); };
+    $("#bench-import").onclick = () => $("#bench-file").click();
+    $("#bench-file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importBenchFile(f); };
+  }
+  // a copy or an import brings its own levels and categories: the counters don't apply
+  function syncStartMode() {
+    const mode = startMode();
+    $("#nb-bundle").hidden = mode !== "import";
+    $("#nb-shape").hidden = mode === "copy" || mode === "import";
+  }
+  function resetNewBench() {
+    $("#nb-form").reset();
+    Object.assign(nb, { levels: 5, cats: 3, names: [], idTouched: false, imported: null });
+    $("#nb-catnames").innerHTML = "";
+    $("#nb-note").textContent = $("#nb-error").textContent = "";
+    $("#nb-more").open = false;
+    syncStartMode();
+    renderNewBench();
+  }
+  // Import bench: read the file, fill the New bench card with its name and tasks, and let the user check it
+  async function importBenchFile(f) {
+    let text;
+    try { text = await f.text(); } catch (e) { toast("Could not read " + f.name + "."); return; }
+    let j = null;
+    try { j = JSON.parse(text); } catch (e) { /* an AI reply with a ```json block: the server finds it */ }
+    const ref = (j && j.profile) || {};
+    const tasks = j && Array.isArray(j.tasks) ? j.tasks : null;
+    resetNewBench();
+    const profs = infoProfiles();
+    const taken = new Set(profs.map((p) => p.id)), names = new Set(profs.map((p) => String(p.name || p.id).toLowerCase()));
+    let name = String(ref.name || f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")).trim() || "Imported bench";
+    if (names.has(name.toLowerCase())) name += " (imported)";
+    const base = /^[a-z0-9][a-z0-9_-]{0,39}$/.test(ref.id || "") ? ref.id : slug(name) || "imported";
+    let id = base;
+    for (let i = 2; taken.has(id); i++) id = base.slice(0, 36) + "-" + i;
+    $("#nb-name").value = name; $("#nb-id").value = id; nb.idTouched = true;
+    $("#nb-desc").value = ref.description || "";
+    $("#nb-sys").value = ref.system_prompt || "";
+    $('#nb-start input[value="import"]').checked = true;
+    $("#nb-bundle").value = text;
+    nb.imported = f.name;
+    syncStartMode();
+    $("#nb-more").open = true;
+    if (tasks) {
+      const nl = (Array.isArray(j.levels) && j.levels.length) || new Set(tasks.map((t) => t.level)).size;
+      const nc = (Array.isArray(j.categories) && j.categories.length) || new Set(tasks.map((t) => t.category)).size;
+      $("#nb-note").textContent = `Importing ${f.name}: ${plural(tasks.length, "task")} in ${plural(nl, "level")} and ${plural(nc, "category", "categories")}. Check the name, then Create.`;
+    } else $("#nb-note").textContent = `Importing ${f.name}. Its tasks are checked when you create the bench.`;
+    openCard("newbench");
   }
   async function createBench(e) {
     e.preventDefault();
@@ -3137,10 +3235,7 @@
         return;
       }
       lib.flash = `Created the bench “${j.profile.name}”.` + (j.report ? ` Imported ${j.report.added.length} tasks.` : "");
-      $("#nb-form").reset();
-      Object.assign(nb, { levels: 5, cats: 3, names: [], idTouched: false });
-      $("#nb-catnames").innerHTML = "";
-      $("#nb-bundle").hidden = true;
+      resetNewBench();
       setLibProfile(j.profile.id);
       await libraryChanged();
       state.level = libLevels()[0] || 1;
@@ -3198,8 +3293,9 @@
     renderRunProfiles(); renderLevelChips(); updateEstimate();
     if (!runForm.started) {
       runForm.started = true;
-      const saved = store.get("provider", "ollama");
-      selectProvider(((state.info && state.info.providers) || []).some((p) => p.name === saved) ? saved : "ollama");
+      // every visit starts on This Mac; each kind remembers its last provider
+      if (((state.info && state.info.providers) || []).some((p) => providerKind(p) === "local")) selectKind("local");
+      else selectProvider("ollama");
     }
   }
 
