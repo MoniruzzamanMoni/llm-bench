@@ -2977,11 +2977,12 @@
   };
   const setsOf = (r) => (r.profiles && r.profiles.length ? r.profiles : ["default"]);
   let homeLoading = null;
+  const homeFailed = new Set(); // runs that would not load (deleted elsewhere, say): not asked for again
   // Home needs every finished run of the bench it shows; fetch the missing ones once, then draw again
   function loadForHome(ids) {
-    const need = ids.filter((id) => !state.loaded.has(id)).slice(0, 40);
+    const need = ids.filter((id) => !state.loaded.has(id) && !homeFailed.has(id)).slice(0, 40);
     if (STATIC || homeLoading || !need.length) return !!homeLoading;
-    homeLoading = Promise.all(need.map((id) => api("/api/runs/" + id).then((r) => state.loaded.set(id, r)).catch(() => {})))
+    homeLoading = Promise.all(need.map((id) => api("/api/runs/" + id).then((r) => state.loaded.set(id, r)).catch(() => homeFailed.add(id))))
       .then(() => { homeLoading = null; if (top() === "home") renderHome(); });
     return true;
   }
