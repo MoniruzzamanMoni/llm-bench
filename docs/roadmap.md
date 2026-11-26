@@ -121,7 +121,8 @@ good answers.
    ([plan](example-projects.md))
 
 **Next (weeks 3–5): real-world depth**
-- Dashboard redesign: one task per screen, macOS-style, with a Stage mode for the talk (L) ([plan](ux-redesign.md))
+- Dashboard redesign: one card per job (create a bench, run it, read the result), with a Stage mode for the talk (L)
+  ([plan](ux-redesign.md))
 - Task templates (M)
 - Hardware awareness and one-click pull (M)
 - LLM-as-judge and human review (M)

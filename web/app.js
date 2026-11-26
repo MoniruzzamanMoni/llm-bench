@@ -81,6 +81,9 @@
     display: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/>',
     chevron: '<path d="M7 10l5 5 5-5"/>',
     more: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.8"/>',
+    home: '<path d="M4.5 10.5L12 4.5l7.5 6"/><path d="M6.5 9v10h11V9"/><path d="M10 19v-5h4v5"/>',
+    layers: '<path d="M12 4.5l8 4.2-8 4.2-8-4.2z"/><path d="M4 12.5l8 4.2 8-4.2"/><path d="M4 16.2l8 4.2 8-4.2"/>',
+    check: '<path d="M5.5 12.5l4 4 9-9"/>',
   };
   function icon(name) {
     const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -151,7 +154,11 @@
     screen: SCREENS.some((s) => s.id === store.get("screen", "pick")) ? store.get("screen", "pick") : "pick",
     stage: false,               // Stage mode: larger, calmer, arrow keys step through STAGE_ORDER
     lanes: null,                // live run: configuration -> answers so far
-    showLive: false,            // keep the live view after a run ends, until "New run"
+    level: 1,                   // the Level card's level
+    graph: "strengths",         // the last Graphs sub-tab
+    excluded: new Set(),        // configurations left out of the result (Choose models)
+    homeDay: null,              // the day picked in Home's week strip
+    ollama: null,               // {ok, n}: whether Ollama answered at start
     runsMeta: [],               // list from the server
     loaded: new Map(),          // runId -> full run file
     selectedRuns: new Set(store.get("selectedRuns", [])),
@@ -259,11 +266,13 @@
     return s;
   }
 
-  function filtered(model) {
+  // keepExcluded: also keep configurations left out in Choose models (so that card can list them)
+  function filtered(model, keepExcluded) {
     const f = state.filters;
     let rows = model.results.filter((r) => (f.profile === "__all" || r.profile === f.profile) &&
       (f.levels.size === 0 || f.levels.has(r.level)) && f.cats.has(r.category) &&
       (f.modes.size === 0 || f.modes.has(r.mode)) && (f.variants.size === 0 || f.variants.has(r.variant)));
+    if (!keepExcluded && state.excluded.size) rows = rows.filter((r) => !state.excluded.has(cfgKey(r)));
     if (f.common) {
       // keep only tasks every configuration answered
       const per = new Map();
@@ -312,7 +321,7 @@
       if (state.compare.length >= MAX_COMPARE) { const old = state.compare.shift(); state.slots.delete(old); }
       state.compare.push(key); slotFor(key);
     }
-    renderDashboard();
+    if (top() === "result") renderDashboard(); else renderCard(top());
   }
 
   // ---------------------------------------------------------------- tooltip
@@ -368,7 +377,7 @@
   let CONFIGS = [];
 
   let ROWS = [];
-  // each screen draws only when shown: charts in hidden screens would measure 0 × 0
+  // each tab draws only when shown: charts in hidden tabs would measure 0 × 0
   const SCREEN_RENDER = {
     pick: () => { renderRecommendation(); renderKpis(ROWS); },
     ranking: () => renderLeaderboard(),
@@ -376,15 +385,41 @@
     breakdown: () => { renderLevels(); renderFocus(); },
     speed: () => { renderScatter(); renderSpeed(); },
     levers: () => renderEffects(ROWS),
-    answers: () => { renderMatrix(ROWS); renderExplorer(ROWS); },
+    answers: () => { renderPerfList(); renderMatrix(ROWS); renderExplorer(ROWS); },
   };
+  // Result tabs: Graphs groups four screens
+  const GRAPH_TABS = [["strengths", "Strengths"], ["breakdown", "Difficulty"], ["speed", "Speed"], ["levers", "Levers"]];
+  const RESULT_TABS = [["pick", "Pick"], ["ranking", "Ranking"], ["graphs", "Graphs"], ["answers", "Answers"]];
+  const tabOf = (screen) => (GRAPH_TABS.some(([id]) => id === screen) ? "graphs" : screen);
+
+  // computeDashboard builds the model, rows and configurations for the ticked runs, without drawing
+  function computeDashboard() {
+    if (!MODEL) MODEL = buildModel();
+    if (!MODEL.results.length) { ROWS = []; CONFIGS = []; return false; }
+    const rows = filtered(MODEL);
+    ROWS = rows;
+    MATRIX = null; // rebuilt by the task matrix
+    CONFIGS = configsOf(rows);
+    // keep the comparison valid
+    const keys = new Set(CONFIGS.map((c) => c.key));
+    state.compare = state.compare.filter((k) => keys.has(k));
+    for (const k of [...state.slots.keys()]) if (!state.compare.includes(k)) state.slots.delete(k);
+    if (!state.compare.length && CONFIGS.length) {
+      // default: the best four among configurations that ran at least half as many tasks as the widest one
+      const most = Math.max(...CONFIGS.map((c) => c.stats.attempted));
+      for (const c of CONFIGS.filter((x) => x.stats.attempted >= most / 2).slice(0, 4)) { state.compare.push(c.key); slotFor(c.key); }
+    }
+    if (!state.focus || !keys.has(state.focus)) state.focus = state.compare[0] || (CONFIGS[0] && CONFIGS[0].key);
+    return true;
+  }
 
   function renderDashboard() {
-    if (!MODEL) MODEL = buildModel();
     const empty = $("#dash-empty"), body = $("#dash-body");
+    MODEL = MODEL || buildModel();
     renderFilters();
-    renderScopeButton();
-    if (!MODEL.results.length) {
+    const has = computeDashboard();
+    renderResultHead();
+    if (!has) {
       body.hidden = true; empty.hidden = false;
       renderWelcome();
       $("#compare-chips").innerHTML = "";
@@ -399,23 +434,8 @@
     const changed = (MODEL.changed || []).filter((p) => state.filters.profile === "__all" || p === state.filters.profile);
     warn.hidden = !changed.length;
     warn.innerHTML = "";
-    if (changed.length) warn.append(h("span", null, `The selected runs used different versions of the ${changed.map(profileLabel).join(", ")} task set${changed.length > 1 ? "s" : ""} (tasks were edited between runs). Compare with care.`),
-      state.filters.common ? null : h("button", { type: "button", onclick: () => { state.filters.common = true; rerender(); } }, "Common tasks only"));
-    const rows = filtered(MODEL);
-    ROWS = rows;
-    MATRIX = null; // rebuilt by the task matrix
-    CONFIGS = configsOf(rows);
-    // keep the comparison valid
-    const keys = new Set(CONFIGS.map((c) => c.key));
-    state.compare = state.compare.filter((k) => keys.has(k));
-    for (const k of [...state.slots.keys()]) if (!state.compare.includes(k)) state.slots.delete(k);
-    if (!state.compare.length) {
-      // default: the best four among configurations that ran at least half as many tasks as the widest one
-      const most = Math.max(...CONFIGS.map((c) => c.stats.attempted));
-      for (const c of CONFIGS.filter((x) => x.stats.attempted >= most / 2).slice(0, 4)) { state.compare.push(c.key); slotFor(c.key); }
-    }
-    if (!state.focus || !keys.has(state.focus)) state.focus = state.compare[0] || (CONFIGS[0] && CONFIGS[0].key);
-
+    if (changed.length) warn.append(h("span", null, `The ticked runs used different versions of the ${changed.map(profileLabel).join(", ")} bench${changed.length > 1 ? "es" : ""} (tasks were edited between runs). Compare with care.`),
+      state.filters.common ? null : h("button", { type: "button", class: "mini", onclick: () => { state.filters.common = true; rerender(); } }, "Common tasks only"));
     chartDefaults();
     renderCompareChips();
     renderFilterTokens();
@@ -430,30 +450,62 @@
     else SCREEN_RENDER[state.screen]();
   }
   function syncSubbar() {
-    const res = state.view === "results" && MODEL && MODEL.results.length > 0;
+    const res = MODEL && MODEL.results.length > 0;
     const scr = SCREENS.find((s) => s.id === state.screen) || {};
-    $("#subbar").hidden = state.view !== "results";
     $("#compare-chips").hidden = !(res && scr.compare);
     $("#filter-tokens").hidden = !res;
   }
+  // switch Result tab (or Graphs sub-tab)
+  function setScreen(s) {
+    if (!SCREENS.some((x) => x.id === s)) return;
+    state.screen = s;
+    if (tabOf(s) === "graphs") state.graph = s;
+    store.set("screen", s);
+    renderDashboard();
+    $("#result-body").scrollTop = 0;
+    renderStageHud();
+    if (top() === "result") { try { history.replaceState(null, "", "#" + routeOf("result")); } catch (e) { /* file URL */ } }
+  }
+  // the Result card's header: the answer is the title
+  function renderResultHead() {
+    const n = MODEL ? MODEL.runs.length : 0;
+    const set = state.filters.profile === "__all" ? "all benches" : profileLabel(state.filters.profile);
+    $("#result-crumb").textContent = `Result · ${set} · ${n} run${n === 1 ? "" : "s"}`;
+    renderResultTitle();
+    const tabs = $("#result-tabs");
+    tabs.innerHTML = "";
+    for (const [id, label] of RESULT_TABS) {
+      const on = tabOf(state.screen) === id;
+      tabs.append(h("button", { type: "button", role: "tab", "aria-selected": on ? "true" : "false", class: "tab-pill" + (on ? " on" : ""),
+        onclick: () => setScreen(id === "graphs" ? state.graph || "strengths" : id) }, label));
+    }
+    const g = $("#graph-tabs");
+    g.hidden = tabOf(state.screen) !== "graphs" || !(MODEL && MODEL.results.length);
+    g.innerHTML = "";
+    for (const [id, label] of GRAPH_TABS) g.append(h("button", { type: "button", "aria-pressed": state.screen === id ? "true" : "false", onclick: () => setScreen(id) }, label));
+    $("#result-tabs").hidden = !(MODEL && MODEL.results.length);
+  }
+  function renderResultTitle() {
+    const t = $("#result-title");
+    if (!MODEL || !MODEL.results.length) { t.textContent = "No runs ticked yet."; return; }
+    if (state.filters.profile === "__all") { t.textContent = "All benches, side by side."; return; }
+    const P = computePick();
+    t.textContent = P.ok.length ? `Use ${P.ok[0].c.model}.` : P.cands.length ? "Nothing fits your limits." : "No answers in these filters.";
+  }
 
-  // first launch, or no runs ticked: the three steps of the flow
+  // no runs ticked: say what to do next
   function renderWelcome() {
     const box = $("#dash-empty");
     box.innerHTML = "";
-    if (STATIC) { box.append(h("h1", null, "This report contains no results.")); return; }
-    const hasRuns = state.runsMeta.length > 0;
-    const step = (n, title, text, label, onclick) => h("div", { class: "card welcome-step" }, h("div", { class: "n" }, "Step " + n), h("h3", null, title),
-      h("p", null, text), h("button", { type: "button", class: onclick ? (n === 1 && !hasRuns ? "primary" : "") : "", disabled: !onclick, onclick }, label));
-    box.append(h("h1", null, "Find the model that’s good enough for your task"),
-      h("p", { class: "sub" }, hasRuns ? "No runs are ticked. Choose some in History, or start a new run." : "Three steps, all on this machine."),
-      h("div", { class: "welcome-steps" },
-        step(1, "Describe", "Pick a task set, or create one and let an AI draft tasks that you check before importing.", "Open task sets", () => go("tasks/" + lib.profile)),
-        step(2, "Run", "Tick local or free cloud models. Every answer is saved as it arrives.", "New run", () => go("run")),
-        step(3, "Decide", "See the smallest model that meets your limits on size, time and pass rate.", hasRuns ? "Choose runs" : "Needs a run first", hasRuns ? () => go("history") : null)));
+    if (STATIC) { box.append(h("div", { class: "t-title" }, "This report contains no results.")); return; }
+    box.append(h("div", { class: "t-title" }, state.runsMeta.length ? "Choose the runs to look at." : "Run a bench first."),
+      h("div", null, state.runsMeta.length ? "Open a run from Results, or combine several in Custom view." : "Press ＋ in the dock, pick models, and start."),
+      h("div", { class: "actions" },
+        state.runsMeta.length ? h("button", { type: "button", class: "primary", onclick: () => setStack(["home", "runs"]) }, "Your runs") : null,
+        h("button", { type: "button", onclick: () => setStack(["home", "run"]) }, "Run a bench")));
   }
 
-  // active filters as removable tokens next to the compare strip
+  // active filters as removable tokens next to the compare chips
   function renderFilterTokens() {
     const box = $("#filter-tokens");
     box.innerHTML = "";
@@ -464,6 +516,7 @@
     if (f.variants.size) toks.push([[...f.variants].join(", ") + " prompt", () => f.variants.clear()]);
     if (f.cats.size < CATS.length) toks.push([f.cats.size <= 2 ? [...f.cats].map((c) => CAT_LABEL[c] || c).join(", ") : `${f.cats.size} categories`, () => CATS.forEach((c) => f.cats.add(c))]);
     if (f.common) toks.push(["Common tasks only", () => { f.common = false; }]);
+    if (state.excluded.size) toks.push([`${state.excluded.size} hidden`, () => state.excluded.clear()]);
     for (const [label, clear] of toks) box.append(h("span", { class: "token" }, label,
       h("button", { type: "button", title: "Remove this filter", "aria-label": "Remove filter " + label, onclick: () => { clear(); rerender(); } }, "×")));
     const badge = $("#filters-count");
@@ -490,7 +543,7 @@
     const r = a.getBoundingClientRect();
     el.style.maxHeight = Math.max(160, innerHeight - r.bottom - 24) + "px";
     el.style.top = r.bottom + 8 + "px";
-    el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + "px";
+    el.style.left = Math.max(8, Math.min(r.right - el.offsetWidth, innerWidth - el.offsetWidth - 8)) + "px";
   }
   function closePop() {
     if (!POP.el) return;
@@ -504,43 +557,19 @@
     closePop();
   }, true);
   addEventListener("resize", placePop);
-  addEventListener("scroll", placePop, { passive: true });
-
-  // scope: which task set and which runs the results show
-  function renderScopeButton() {
-    const b = $("#scope-btn");
-    const f = state.filters, n = MODEL ? MODEL.runs.length : 0;
-    b.innerHTML = "";
-    b.append(h("span", null, f.profile === "__all" ? "All task sets" : profileLabel(f.profile)), h("span", { class: "scope-n" }, ` · ${n} run${n === 1 ? "" : "s"}`), icon("chevron"));
+  // a menu of [label, fn, class] items for a ··· button
+  function openMenu(anchor, items, kind) {
+    openPop($("#menu-pop"), anchor, () => {
+      const pop = $("#menu-pop");
+      pop.innerHTML = "";
+      pop.append(h("div", { class: "menu-list" }, items.filter(Boolean).map((it) => it === "-" ? h("hr")
+        : h("button", { type: "button", class: it[2] || "", disabled: !!it[3], onclick: () => { closePop(); it[1](); } }, it[0]))));
+    }, kind || "menu");
   }
   function setProfile(p) {
     state.filters.profile = p; state.compare = []; state.slots.clear();
-    state.explorer.config = ""; state.matrixSel = null; // their picks may not exist in another task set
+    state.explorer.config = ""; state.matrixSel = null; // their picks may not exist in another bench
     rerender();
-  }
-  function renderScopePop() {
-    const pop = $("#scope-pop");
-    pop.innerHTML = "";
-    const f = state.filters;
-    const profs = MODEL ? MODEL.profiles : [];
-    const runsOf = (p) => MODEL.runs.filter((run) => (run.results || []).some((r) => (r.profile && r.profile !== "default" ? r.profile : "default") === p)).length;
-    const radio = (value, label, sub) => h("label", { class: "pop-item" },
-      h("input", { type: "radio", name: "scope-prof", checked: f.profile === value, onchange: () => setProfile(value) }),
-      h("span", { class: "grow" }, label), sub ? h("span", { class: "muted small" }, sub) : null);
-    if (profs.length) pop.append(h("div", { class: "pop-section" }, h("div", { class: "pop-label" }, "Task set"),
-      h("div", { class: "pop-list" }, profs.map((p) => radio(p, profileLabel(p), `${runsOf(p)} run${runsOf(p) === 1 ? "" : "s"}`)),
-        profs.length > 1 ? radio("__all", "All, side by side", "rates not comparable") : null)));
-    const runs = state.runsMeta.filter((r) => r.status !== "running");
-    pop.append(h("div", { class: "pop-section" }, h("div", { class: "pop-label" }, "Runs included"),
-      runs.length ? h("div", { class: "pop-list" }, runs.map((r) => h("label", { class: "pop-item", title: (r.models || []).join(", ") },
-        h("input", { type: "checkbox", checked: state.selectedRuns.has(r.id), onchange: async (e) => {
-          e.target.checked ? state.selectedRuns.add(r.id) : state.selectedRuns.delete(r.id);
-          selectionChanged(); await ensureLoaded(); MODEL = null; renderDashboard();
-        } }),
-        h("span", { class: "grow" }, r.name || r.id),
-        h("span", { class: "muted small" }, (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ") + " · " + (r.scored ? pct(r.passed / r.scored) : "–")))))
-        : h("p", { class: "muted small" }, "No saved runs yet."),
-      STATIC ? null : h("div", { class: "actions", style: "margin-top:8px" }, h("button", { type: "button", class: "btn-quiet", onclick: () => { closePop(); go("history"); } }, "Open History"))));
   }
 
   const gb = (bytes) => (bytes ? (bytes / 1e9).toFixed(1) + " GB" : "");
@@ -559,7 +588,8 @@
     try {
       const res = await api("/api/models?provider=ollama");
       for (const m of res.models || []) if (m.size) { OLLAMA_SIZES[m.id] = m.size; OLLAMA_SIZES[m.id.replace(/:latest$/, "")] = m.size; }
-    } catch (e) { /* Ollama not running: sizes come from the run records only */ }
+      state.ollama = { ok: true, n: (res.models || []).length };
+    } catch (e) { state.ollama = { ok: false, n: 0 }; /* Ollama not running: sizes come from the run records only */ }
   }
   // local servers (Ollama, LM Studio, llama.cpp…) by the provider's own flag; a static report has no list
   function isLocal(c) {
@@ -620,18 +650,9 @@
     };
     requestAnimationFrame(tick);
   }
-  let lastPick = null, lastAcc = null;
-  function renderRecResult(live) {
-    const body = $("#rec-body"), notes = $("#rec-notes"), tableBox = $("#pareto-table");
-    body.innerHTML = ""; notes.innerHTML = ""; tableBox.innerHTML = "";
-    if (state.filters.profile === "__all") {
-      body.append(h("div", { class: "card hero none" }, h("div", { class: "hero-top" }, h("span", { class: "badge-none" }, "One task set at a time")),
-        h("div", { class: "hero-model" }, "A pick only makes sense for one task set."),
-        h("div", { class: "actions" }, MODEL.profiles.map((p) => h("button", { type: "button", onclick: () => setProfile(p) }, profileLabel(p))))));
-      lastPick = null; drawPareto([], [], null, live);
-      return;
-    }
-    // at least 20 answers, or every task of a smaller task set
+  // computePick: which configurations meet the limits, smallest first. Used by Pick, the Result title and Home.
+  function computePick() {
+    // at least 20 answers, or every task of a smaller bench
     const nTasks = new Set(CONFIGS.flatMap((c) => c.rows.filter((r) => !r.skipped && !r.error).map((r) => r.task_id))).size;
     const minN = Math.max(1, Math.min(rec.minN, nTasks));
     const cands = CONFIGS.filter((c) => c.stats.attempted > 0).map((c) => {
@@ -645,13 +666,28 @@
       if (c.stats.attempted < minN) fails.push(`only ${c.stats.attempted} answers`);
       return { c, size, local, fails };
     });
+    const ok = cands.filter((x) => !x.fails.length)
+      .sort((a, b) => (a.size ?? 1e15) - (b.size ?? 1e15) || b.c.stats.ci[0] - a.c.stats.ci[0] || a.c.stats.avgSec - b.c.stats.avgSec);
+    return { minN, cands, ok };
+  }
+  let lastPick = null, lastAcc = null;
+  function renderRecResult(live) {
+    renderResultTitle();
+    const body = $("#rec-body"), notes = $("#rec-notes"), tableBox = $("#pareto-table");
+    body.innerHTML = ""; notes.innerHTML = ""; tableBox.innerHTML = "";
+    if (state.filters.profile === "__all") {
+      body.append(h("div", { class: "card hero none" }, h("div", { class: "hero-top" }, h("span", { class: "badge-none" }, "One task set at a time")),
+        h("div", { class: "hero-model" }, "A pick only makes sense for one task set."),
+        h("div", { class: "actions" }, MODEL.profiles.map((p) => h("button", { type: "button", onclick: () => setProfile(p) }, profileLabel(p))))));
+      lastPick = null; drawPareto([], [], null, live);
+      return;
+    }
+    const { minN, cands, ok } = computePick();
     if (!cands.length) {
       body.append(h("div", { class: "card hero none" }, h("div", { class: "hero-model" }, "No results for these filters.")));
       lastPick = null; drawPareto([], [], null, live);
       return;
     }
-    const ok = cands.filter((x) => !x.fails.length)
-      .sort((a, b) => (a.size ?? 1e15) - (b.size ?? 1e15) || b.c.stats.ci[0] - a.c.stats.ci[0] || a.c.stats.avgSec - b.c.stats.avgSec);
     const line = (x) => [h("b", null, x.c.model), ` (${cfgWords(x.c)}): `,
       h("b", null, pct(x.c.stats.acc)), ` (range ${rangeText(x.c.stats.ci)}), ${secs(x.c.stats.avgSec)} per answer`, x.size ? `, ${gb(x.size)}` : ", cloud"];
     // what the closest model misses, in the user's own units
@@ -1190,11 +1226,17 @@
     if (rest.length) sel.append(h("optgroup", { label: comp.length ? "Others" : "All configurations" }, rest.map(opt)));
     sel.onchange = () => { state.focus = sel.value; renderFocus(); };
     const c = CONFIGS.find((x) => x.key === state.focus);
-    const box = $("#heat-catlevel");
-    box.innerHTML = "";
+    const box = $("#heat-catlevel"), rb = $("#fail-reasons");
+    box.innerHTML = ""; rb.innerHTML = "";
     if (!c) return;
+    box.append(focusHeat(c));
+    rb.append(failReasons(c));
+  }
+  // one configuration by category and level
+  function focusHeat(c) {
+    const wrap = h("div");
     const levels = LEVELS.filter((l) => c.stats.byLevel[l]);
-    const cats = CATS.filter((k) => state.filters.cats.has(k));
+    const cats = CATS.filter((k) => state.filters.cats.has(k) && c.stats.byCat[k]);
     const cell = {};
     for (const r of c.rows) {
       if (r.skipped) continue;
@@ -1222,9 +1264,12 @@
       tb.append(tr);
     }
     t.append(tb);
-    box.append(t, seqLegend("failed", "passed"));
-
-    // failure reasons
+    wrap.append(h("div", { class: "table-wrap" }, t), seqLegend("failed", "passed"));
+    return wrap;
+  }
+  // why one configuration fails, and which requests ended in errors
+  function failReasons(c) {
+    const rb = h("div");
     const reasons = new Map(), errors = new Map();
     for (const r of c.rows) {
       if (r.skipped || (r.pass && !r.error)) continue;
@@ -1235,8 +1280,6 @@
         : /missing key/.test(why) ? "missing JSON key" : /empty answer/.test(why) ? "empty answer" : /missing a required word/.test(why) ? "missing a required word" : why;
       reasons.set(why, (reasons.get(why) || 0) + 1);
     }
-    const rb = $("#fail-reasons");
-    rb.innerHTML = "";
     if (errors.size) {
       const n = [...errors.values()].reduce((a, b) => a + b, 0);
       rb.append(h("p", { class: "sub" }, `${n} request${n === 1 ? "" : "s"} ended in an error and ${n === 1 ? "is" : "are"} not counted as wrong answers:`));
@@ -1244,7 +1287,7 @@
       rb.append(h("hr", { style: "border:0;border-top:1px solid var(--grid);margin:10px 0" }));
     }
     const total = [...reasons.values()].reduce((a, b) => a + b, 0);
-    if (!total) { rb.append(h("p", { class: "muted" }, "No wrong answers in the filtered tasks.")); return; }
+    if (!total) { rb.append(h("p", { class: "muted" }, "No wrong answers in the filtered tasks.")); return rb; }
     const byCat = CATS.map((k) => ({ k, v: c.stats.byCat[k] })).filter((x) => x.v && x.v.p < x.v.n).sort((a, b) => (b.v.n - b.v.p) - (a.v.n - a.v.p));
     rb.append(h("p", { class: "sub" }, `${total} failed answer${total === 1 ? "" : "s"} out of ${c.stats.attempted}.`));
     for (const [why, n] of [...reasons.entries()].sort((a, b) => b[1] - a[1])) {
@@ -1253,6 +1296,7 @@
     }
     if (byCat.length) rb.append(h("p", { class: "sub", style: "margin-top:12px" }, "Most failures: " +
       byCat.slice(0, 3).map((x) => `${CAT_LABEL[x.k]} (${x.v.n - x.v.p})`).join(", ") + "."));
+    return rb;
   }
 
   // diverging delta: -1..1 -> style
@@ -1447,6 +1491,48 @@
           : h("p", { class: "muted" }, "No answers to this task in the current filters."))));
   }
 
+  // ---------------------------------------------------------------- Answers: how each configuration did
+  const mono = (name) => String(name || "?").replace(/^[^/]*\//, "").replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
+  function renderPerfList() {
+    const box = $("#perf-list");
+    box.innerHTML = "";
+    for (const c of CONFIGS) {
+      const on = state.compare.includes(c.key);
+      box.append(tile({
+        mono: mono(c.model), monoColor: on ? colorOf(c.key) : null, title: c.model,
+        sub: `${cfgWords(c)} · ${c.stats.attempted} answers` + (c.stats.errors ? ` · ${c.stats.errors} error${c.stats.errors === 1 ? "" : "s"}` : ""),
+        end: [pct(c.stats.acc), secs(c.stats.avgSec) + " per answer"], onclick: () => openModelDetail(c.key),
+      }));
+    }
+  }
+  // Detail (model): where one configuration breaks down, why, and its wrong answers
+  function openModelDetail(key) {
+    const c = CONFIGS.find((x) => x.key === key);
+    if (!c) return;
+    state.matrixSel = null;
+    const det = $("#task-detail");
+    det.innerHTML = "";
+    const s = c.stats;
+    const wrong = c.rows.filter((r) => !r.skipped && !r.error && !r.pass);
+    det.append(
+      h("div", { class: "modal-head" },
+        h("div", null, h("h2", null, c.model), h("div", { class: "ql-meta" },
+          `${cfgWords(c)} · ${pct(s.acc)} (range ${rangeText(s.ci)}) · ${secs(s.avgSec)} per answer · ${s.attempted} answers` + (s.errors ? ` · ${s.errors} errors` : ""))),
+        h("button", { type: "button", class: "icon-x", "aria-label": "Close", onclick: () => $("#quicklook").close() }, "✕")),
+      h("div", { class: "modal-body" },
+        h("h3", null, "Where it breaks down"), focusHeat(c),
+        h("h3", null, "Why it fails"), failReasons(c),
+        h("h3", null, `Its wrong answers (${wrong.length})`),
+        h("div", { class: "ql-answers" }, wrong.length ? wrong.slice(0, 200).map((r) => h("div", { class: "ql-row fail click", title: "Every answer to " + r.task_id,
+          onclick: () => { if (!MATRIX) MATRIX = matrixIndex(ROWS); openQuickLook(r.task_id); } },
+          h("div", { class: "ql-cfg mono" }, r.task_id, h("span", { class: "muted" }, `${CAT_LABEL[r.category] || r.category} · L${r.level}`)),
+          h("div", { class: "ql-ans" }, r.response || "(empty)"),
+          h("div", { class: "ql-res" }, h("span", { class: "bad" }, "✗ fail"), r.reason ? h("span", { class: "muted" }, r.reason) : null)))
+          : h("p", { class: "muted" }, "None in the current filters."))));
+    const dlg = $("#quicklook");
+    if (!dlg.open) dlg.showModal();
+  }
+
   function renderExplorer(rows) {
     const ex = state.explorer;
     const ctl = $("#explorer-controls");
@@ -1524,58 +1610,59 @@
     const need = [...state.selectedRuns].filter((id) => !state.loaded.has(id) || state.loaded.get(id).status === "running");
     await Promise.all(need.map(async (id) => { try { state.loaded.set(id, await api("/api/runs/" + id)); } catch (e) { state.selectedRuns.delete(id); } }));
   }
+  // the Runs card: every saved run, grouped by day, and the way into a custom view
+  const dayOf = (d) => {
+    if (!d) return "Undated";
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const day = new Date(d); day.setHours(0, 0, 0, 0);
+    const diff = Math.round((today - day) / 864e5);
+    return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : day.toLocaleDateString([], { weekday: diff < 7 ? "long" : undefined, day: "numeric", month: "long", year: day.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  };
   function renderRuns() {
-    const t = $("#runs-table");
-    t.innerHTML = "";
-    $("#runs-note").textContent = STATIC ? "This report is a snapshot: these are the runs it contains."
-      : state.info ? `Runs are saved as JSON in ${state.info.results_dir}. Import accepts this app's files and bench-*.json from the Local AI Workbench.` : "";
-    const head = h("tr", null, h("th", null, h("input", { type: "checkbox", "aria-label": "Select all", checked: state.runsMeta.length && state.runsMeta.every((r) => state.selectedRuns.has(r.id)),
-      onchange: (e) => { state.runsMeta.forEach((r) => (e.target.checked ? state.selectedRuns.add(r.id) : state.selectedRuns.delete(r.id))); selectionChanged(); renderRuns(); } })),
-      ["Run", "Time", "Task set", "Levels", "Progress", "Pass rate", "Errors", "Status", ""].map((x, i) => h("th", { class: i >= 4 && i <= 6 ? "num" : "" }, x)));
-    const tb = h("tbody");
-    if (!state.runsMeta.length) tb.append(h("tr", null, h("td", { colspan: 10, class: "muted" }, "No saved runs yet. Start one under New run.")));
-    // grouped by day, newest first (the server already sorts them)
-    const dayOf = (d) => {
-      if (!d) return "Undated";
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const day = new Date(d); day.setHours(0, 0, 0, 0);
-      const diff = Math.round((today - day) / 864e5);
-      return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : day.toLocaleDateString([], { weekday: diff < 7 ? "long" : undefined, day: "numeric", month: "long", year: day.getFullYear() === today.getFullYear() ? undefined : "numeric" });
-    };
+    const box = $("#runs-list");
+    box.innerHTML = "";
+    const n = state.runsMeta.length;
+    $("#runs-crumb").textContent = `Results · ${n} run${n === 1 ? "" : "s"}`;
+    $("#runs-note").textContent = STATIC ? "This report is a snapshot of these runs." : state.info ? `Runs are saved as JSON in ${state.info.results_dir}.` : "";
+    box.append(tile({ icon: "layers", title: "Custom view", sub: "Combine runs, then choose the models to compare", onclick: () => openCard("custom") }));
+    if (!n) box.append(h("p", { class: "muted", style: "margin:8px" }, STATIC ? "This report contains no runs." : "No saved runs yet. Press ＋ in the dock to run a bench."));
     let lastDay = null;
     for (const r of state.runsMeta) {
       const created = r.created ? new Date(r.created) : null;
       const day = dayOf(created);
-      if (day !== lastDay) { tb.append(h("tr", { class: "day" }, h("td", { colspan: 10 }, day))); lastDay = day; }
-      const models = h("span", { class: "run-models" }, [r.provider, (r.models || []).join(", ")].filter(Boolean).join(" · "), r.model_info ? " ⓘ" : "");
-      const tip = [(r.models || []).map((m) => modelInfoText(m, (r.model_info || {})[m]) || m).join("\n\n"),
-        r.app_version ? "llm-bench " + r.app_version : "",
-        Object.entries(r.task_sets || {}).map(([p, hsh]) => `tasks ${profileLabel(p)}: ${hsh}`).join("\n")].filter(Boolean).join("\n\n");
-      if (tip) attachTip(models, esc(tip).replace(/\n/g, "<br>"));
-      tb.append(h("tr", null,
-        h("td", null, h("input", { type: "checkbox", checked: state.selectedRuns.has(r.id), "aria-label": "Select " + r.name,
-          onchange: (e) => { e.target.checked ? state.selectedRuns.add(r.id) : state.selectedRuns.delete(r.id); selectionChanged(); } })),
-        h("td", { class: "wrap" }, h("b", null, r.name || r.id), r.imported ? h("span", { class: "tag" }, "imported") : null, models),
-        h("td", { class: "muted" }, created ? created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""),
-        h("td", { class: "wrap", style: "max-width:200px" }, (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ")),
-        h("td", null, levelSpan(r.levels || [])),
-        h("td", { class: "num" }, `${r.done}/${r.total || r.done}`),
-        h("td", { class: "num" }, r.scored ? h("b", null, pct(r.passed / r.scored)) : "–"),
-        h("td", { class: "num" + (r.errors ? " bad" : "") }, r.errors || 0),
-        h("td", { class: r.status === "failed" ? "bad" : r.status === "running" ? "ok" : "", title: r.error || "" }, r.status + (r.error ? " ⓘ" : "")),
-        h("td", null, h("div", { class: "actions row-actions" },
-          STATIC || !r.resumable || r.status === "running" ? null : h("button", { type: "button",
-            title: "Re-send the requests that failed or were never sent; results fill the same run",
-            onclick: () => resumeRun(r.id, r.name) }, `Resume (${r.resumable})`),
-          STATIC ? null : h("button", { type: "button", class: "danger", disabled: r.status === "running", onclick: async () => {
+      if (day !== lastDay) { box.append(h("div", { class: "group-label" }, day)); lastDay = day; }
+      const sets = (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ");
+      const models = r.models || [];
+      const t = tile({
+        mono: mono(r.provider), title: r.name || r.id,
+        sub: [sets, models.length > 2 ? `${models.slice(0, 2).join(", ")} +${models.length - 2}` : models.join(", "), levelSpan(r.levels || []),
+          r.status !== "done" ? r.status : "", created ? created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""].filter(Boolean).join(" · "),
+        end: [r.scored ? pct(r.passed / r.scored) : "–", `${r.done}/${r.total || r.done}` + (r.errors ? ` · ${r.errors} errors` : "")],
+        onclick: () => openRun(r.id),
+        menu: [["Open the result", () => openRun(r.id)],
+          !STATIC && r.resumable && r.status !== "running" ? [`Resume: re-send ${r.resumable}`, () => resumeRun(r.id, r.name)] : null,
+          STATIC ? null : ["Download HTML report", () => { location.href = "/api/report?ids=" + r.id; }],
+          STATIC ? null : "-",
+          STATIC ? null : ["Delete…", async () => {
             if (!confirm(`Delete "${r.name}"? Its results file is removed and this cannot be undone.`)) return;
-            try { await api("/api/runs/" + r.id, { method: "DELETE" }); state.selectedRuns.delete(r.id); state.loaded.delete(r.id); await refreshAll(); }
+            try { await api("/api/runs/" + r.id, { method: "DELETE" }); state.selectedRuns.delete(r.id); state.loaded.delete(r.id); await refreshAll(); toast("Deleted " + (r.name || r.id) + "."); }
             catch (e) { alert(e.message); }
-          } }, "Delete")))));
+          }, "danger", r.status === "running"]],
+      });
+      const tip = [models.map((m) => modelInfoText(m, (r.model_info || {})[m]) || m).join("\n\n"), r.app_version ? "llm-bench " + r.app_version : "",
+        Object.entries(r.task_sets || {}).map(([p, hsh]) => `tasks ${profileLabel(p)}: ${hsh}`).join("\n"), r.error || ""].filter(Boolean).join("\n\n");
+      if (tip) attachTip(t.querySelector(".t-sub"), esc(tip).replace(/\n/g, "<br>"));
+      box.append(t);
     }
-    t.append(h("thead", null, head), tb);
-    $("#report-btn").hidden = !!STATIC;
-    $("#import-file").parentElement.hidden = !!STATIC;
+  }
+  // open one run's result
+  async function openRun(id) {
+    state.selectedRuns = new Set([id]);
+    state.excluded.clear(); state.compare = []; state.slots.clear();
+    selectionChanged();
+    await ensureLoaded();
+    MODEL = null;
+    openCard("result");
   }
   function selectionChanged() {
     store.set("selectedRuns", [...state.selectedRuns]);
@@ -1670,6 +1757,7 @@
     }
     const n = runForm.profiles.size;
     $("#profile-count").textContent = n > 1 ? `${n} selected` : "";
+    $("#run-crumb").textContent = "Run · " + [...runForm.profiles].map(profileLabel).join(", ");
   }
   function syncRunLevels() {
     const { levels } = runLevels();
@@ -1768,6 +1856,7 @@
     fillProviderSelect(kind);
     store.set("provider-" + kind, name);
     $("#provider-select").value = name;
+    $("#provider-summary").textContent = `${kind === "local" ? "This Mac" : "Cloud"} · ${p.label || name}`;
     $("#remote-options").hidden = name === "ollama";
     $("#url-field").hidden = !p.url_editable;
     $("#p-url").value = p.base_url || "";
@@ -1801,9 +1890,8 @@
       state.active = { id, name: name || meta.name || id, done: seen ? state.active.done : 0, total: res.requests, resuming: true };
       if (!seen) { state.feed = []; resetLanes(); }
       state.lastFinished = null;
-      state.showLive = true;
       state.loaded.delete(id);
-      go("run");
+      setStack(["home", "running"]);
       await refreshMeta();
     } catch (e) { alert(e.message); }
   }
@@ -1813,14 +1901,17 @@
     const err = $("#form-error");
     err.textContent = "";
     const settings = formSettings();
+    if (!settings.models.length || !settings.levels.length || !settings.modes.length || !settings.variants.length) {
+      err.textContent = "Choose at least one model, level, thinking mode and prompt.";
+      return;
+    }
     const body = Object.assign({ provider: runForm.provider, name: $("#f-name").value.trim(), settings }, providerOptions(runForm.provider));
     $("#start-btn").disabled = true;
     try {
       state.lastFinished = null;
       state.active = { id: "", name: body.name || "Starting…", done: 0, total: 0 };
-      state.showLive = true;
       resetLanes();
-      renderProgress();
+      setStack(["home", "running"]);
       const meta = await api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       // progress events may already have arrived for this run: keep them
       const seen = state.active && state.active.id === meta.id;
@@ -1829,10 +1920,12 @@
       renderProgress();
       await refreshMeta();
     } catch (ex) {
-      err.textContent = ex.message;
-      if (state.active && !state.active.id) { state.active = null; state.showLive = false; renderProgress(); }
+      if (state.active && !state.active.id) state.active = null;
+      setStack(["home", "run"]);
+      $("#form-error").textContent = ex.message;
     } finally {
       $("#start-btn").disabled = false;
+      renderDock();
     }
   }
 
@@ -1851,7 +1944,7 @@
   }
   function renderLanes(box) {
     if (!state.lanes || !state.lanes.size) {
-      if (!box.firstChild) box.append(h("p", { class: "muted", style: "margin:0" }, "Lanes fill in as answers arrive: one per model, thinking mode and prompt."));
+      if (!box.firstChild) box.append(h("p", { class: "muted", style: "margin:0" }, "A row per model fills in as answers arrive."));
       return;
     }
     if (box.firstChild && box.firstChild.tagName === "P") box.innerHTML = "";
@@ -1859,41 +1952,45 @@
       let row = [...box.children].find((el) => el.dataset.lane === k);
       if (!row) {
         row = h("div", { class: "lane", "data-lane": k },
-          h("div", { class: "lane-name", title: lane.model }, lane.model, " ", h("span", { class: "muted" }, [lane.mode, lane.variant, lane.profile ? profileLabel(lane.profile) : ""].filter(Boolean).join(" · "))),
-          h("div", { class: "lane-cells" }), h("div", { class: "lane-rate" }), h("div", { class: "lane-time" }));
+          h("span", { class: "ic sm" }, mono(lane.model)),
+          h("div", { class: "lane-name", title: lane.model }, lane.model, h("span", { class: "muted" }, [lane.mode === "on" ? "thinking on" : lane.mode === "off" ? "thinking off" : "default thinking",
+            lane.variant === "example" ? "worked example" : "plain prompt", lane.profile ? profileLabel(lane.profile) : ""].filter(Boolean).join(" · "))),
+          h("div", { class: "lane-cells" }), h("div", { class: "lane-rate" }));
         box.append(row);
       }
-      const cells = row.children[1];
+      const cells = row.children[2];
       // append only the new cells, so earlier ones don't animate again
       for (let i = cells.childElementCount; i < lane.cells.length; i++) cells.append(h("i", { class: lane.cells[i], title: { p: "pass", f: "fail", e: "error", s: "skipped" }[lane.cells[i]] }));
-      row.children[2].textContent = lane.n ? pct(lane.p / lane.n) : "–";
-      row.children[3].textContent = lane.n ? secs(lane.sec / lane.n) : "";
+      const rate = row.children[3];
+      rate.innerHTML = "";
+      rate.append(h("b", null, lane.n ? pct(lane.p / lane.n) : "–"), h("span", null, lane.n ? secs(lane.sec / lane.n) : ""));
     }
   }
+  // the Running card: the latest run, live or just finished
   function renderProgress() {
+    renderDock();
     const a = state.active;
-    const pill = $("#live-pill");
-    pill.hidden = !a;
-    if (a) $("#live-text").textContent = `Running ${a.done || 0}/${a.total || 0}`;
     const cur = a || state.lastFinished;
-    const live = !!a || (!!state.lastFinished && state.showLive);
-    $("#run-setup").hidden = live;
-    $("#progress-card").hidden = !live;
-    if (!live || !cur) return;
     const box = $("#progress-body");
+    if (!cur) {
+      $("#running-crumb").textContent = "Running";
+      $("#running-title").textContent = "No run in progress.";
+      box.innerHTML = "";
+      box.dataset.run = "";
+      box.append(h("div", { class: "empty-state" }, h("div", null, "Start one from the dock's ＋."),
+        h("button", { type: "button", class: "primary", onclick: () => setStack(["home", "run"]) }, "Run a bench")));
+      return;
+    }
     const id = cur.id || cur.run_id || "";
-    if (box.dataset.run !== id || !box.firstChild) {
+    if (box.dataset.run !== id || !box.querySelector("#lv-lanes")) {
       box.dataset.run = id;
       box.innerHTML = "";
       box.append(
-        h("div", { class: "live-head" },
-          h("div", null, h("div", { class: "muted small", id: "lv-status" }), h("h1", { id: "lv-name" })),
-          h("div", { class: "live-count", id: "lv-count" })),
-        h("div", { class: "progress-track" }, h("div", { class: "progress-fill", id: "lv-fill" })),
-        h("div", { class: "head-row" }, h("div", { class: "muted", id: "lv-line" }), h("div", { class: "actions", id: "lv-actions" })),
+        h("div", { class: "strip strip-wrap" }, h("div", { class: "progress-track" }, h("div", { class: "progress-fill", id: "lv-fill" })), h("b", { id: "lv-pct" })),
+        h("div", { class: "cv-actions spread" }, h("div", { class: "muted", id: "lv-line" }), h("div", { class: "actions", id: "lv-actions" })),
         h("div", { id: "lv-hint" }),
-        h("div", { class: "card" }, h("div", { class: "lanes", id: "lv-lanes" })),
-        h("details", { class: "fold card" }, h("summary", null, "Log: the latest 200 answers"), h("div", { class: "feed", id: "lv-feed" })));
+        h("div", { class: "lanes", id: "lv-lanes" }),
+        h("details", { class: "tile tile-more" }, h("summary", null, "Log: the latest 200 answers"), h("div", { class: "feed", id: "lv-feed" })));
     }
     const done = cur.done || 0, total = cur.total || 0;
     const feed = state.feed || [];
@@ -1902,11 +1999,10 @@
     const passed = att.filter((r) => r.pass).length;
     const busy = errs.some((r) => /rate-limited|^not run/.test(r.error));
     const name = cur.name || (state.runsMeta.find((r) => r.id === id) || {}).name || id || "Starting…";
-    $("#lv-status").textContent = a ? (cur.resuming ? "Resuming" : "Running") : "Finished · " + (cur.status || "");
-    $("#lv-name").textContent = name;
-    $("#lv-count").innerHTML = "";
-    $("#lv-count").append(String(done), h("span", { class: "muted" }, ` of ${total}`));
+    $("#running-crumb").textContent = (a ? (cur.resuming ? "Resuming · " : "Running · ") : `Finished · ${cur.status || ""} · `) + name;
+    $("#running-title").textContent = total ? `${done} of ${total} answers.` : "Starting…";
     $("#lv-fill").style.width = `${total ? (done / total) * 100 : 0}%`;
+    $("#lv-pct").textContent = total ? Math.round((done / total) * 100) + "%" : "";
     $("#lv-line").textContent = `${att.length ? pct(passed / att.length) : "–"} of answers passed` +
       (errs.length ? ` · ${errs.length} error${errs.length > 1 ? "s" : ""} (not scored)` : "") + (cur.error ? ` · ${cur.error}` : "");
     const hint = $("#lv-hint");
@@ -1914,16 +2010,18 @@
     if (busy) hint.append(h("div", { class: "banner warn-note" }, BUSY_HINT));
     const openResults = async () => {
       const rid = cur.id || cur.run_id;
-      state.selectedRuns.add(rid); selectionChanged(); state.loaded.delete(rid); await refreshAll(); go("results/pick");
+      state.selectedRuns = new Set([rid]); state.excluded.clear(); selectionChanged(); state.loaded.delete(rid);
+      await refreshAll();
+      state.screen = "pick";
+      setStack(["home", "runs", "result"]);
     };
     const acts = $("#lv-actions");
     acts.innerHTML = "";
     acts.append(...[
       a ? h("button", { type: "button", class: "danger", onclick: async () => { try { await api(`/api/runs/${a.id}/cancel`, { method: "POST" }); } catch (e) { alert(e.message); } } }, "Stop, keep results") : null,
-      !a && cur.resumable > 0 ? h("button", { type: "button", onclick: () => resumeRun(cur.id, cur.name) },
-        `Resume: re-send ${cur.resumable} request${cur.resumable > 1 ? "s" : ""}`) : null,
-      !a ? h("button", { type: "button", onclick: () => { state.showLive = false; renderProgress(); } }, "New run") : null,
-      h("button", { type: "button", class: a ? "" : "primary", disabled: !(cur.id || cur.run_id), onclick: openResults }, a ? "Open in results" : "See results →"),
+      !a && cur.resumable > 0 ? h("button", { type: "button", onclick: () => resumeRun(cur.id, cur.name) }, `Resume: re-send ${cur.resumable}`) : null,
+      !a ? h("button", { type: "button", onclick: () => setStack(["home", "run"]) }, "New run") : null,
+      h("button", { type: "button", class: a ? "" : "primary", disabled: !(cur.id || cur.run_id), onclick: openResults }, a ? "Results so far" : "See results →"),
     ].filter(Boolean));
     renderLanes($("#lv-lanes"));
     const list = $("#lv-feed");
@@ -1941,7 +2039,7 @@
     if (ev.type === "progress") {
       if (!state.active || state.active.id !== ev.run_id) {
         state.active = { id: ev.run_id, name: "", done: 0, total: ev.total };
-        state.feed = []; resetLanes(); state.showLive = true; state.lastFinished = null;
+        state.feed = []; resetLanes(); state.lastFinished = null;
       }
       state.active.done = ev.done; state.active.total = ev.total;
       (state.feed = state.feed || []).push(ev.result);
@@ -1954,7 +2052,7 @@
       state.active = null;
       state.loaded.delete(ev.run_id);
       renderProgress();
-      toast(ev.status === "done" ? "The run finished. See results under New run, or open Pick." : `The run ${ev.status}` + (ev.error ? `: ${ev.error}` : "."));
+      toast(ev.status === "done" ? "The run finished. Open it from the Running card or Results." : `The run ${ev.status}` + (ev.error ? `: ${ev.error}` : "."));
       if (!STATIC) refreshAll();
     }
   }
@@ -2002,6 +2100,7 @@
     } catch (e) { /* keep the old info */ }
     MODEL = null;
     renderLibrary();
+    if (["level", "benches", "meta", "newbench"].includes(top())) renderCard(top());
   }
   function libLevels() {
     const set = new Set(lib.data.tasks.map((t) => t.level));
@@ -2035,9 +2134,9 @@
   function renderLibrary() {
     if (!lib.data) return;
     const d = lib.data, ro = !d.writable;
-    const nLevels = new Set(d.tasks.map((t) => t.level)).size;
+    const nLevels = libLevels().length;
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-    $("#lib-summary").textContent = `${plural(d.tasks.length, "task", "tasks")} in ${plural(nLevels, "level", "levels")} and ${plural(d.categories.length, "category", "categories")}` +
+    $("#lib-summary").textContent = `Bench · ${plural(d.tasks.length, "task", "tasks")} in ${plural(nLevels, "level", "levels")} and ${plural(d.categories.length, "category", "categories")}` +
       (d.dir ? ` · stored in ${d.dir}/` : " · built-in set");
     renderProfileBar();
     const note = $("#lib-note");
@@ -2052,7 +2151,7 @@
     lib.flash = null;
     for (const id of ["#lib-new", "#lib-import", "#lib-ai"]) $(id).disabled = ro;
     showLibTab();
-    renderSideSets();
+    renderBenchStrip();
     renderCoverage();
     renderLibFilters();
     renderLibTable();
@@ -2225,26 +2324,21 @@
     addLevels(infoProfiles().flatMap((p) => Object.keys(p.levels || {}).map(Number)));
     syncRunProfiles(); syncRunLevels();
   }
-  // the task set's header: its name, description, system prompt, and a ⋯ menu (the set itself is chosen in the sidebar)
+  // the Bench card's header: its name, description, system prompt, and a ··· menu
   function renderProfileBar() {
     const bar = $("#lib-profile-bar");
     bar.innerHTML = "";
     const profs = infoProfiles();
-    const enabled = state.info && state.info.profiles_enabled;
     const cur = profs.find((p) => p.id === lib.profile) || profs[0];
-    const menu = () => {
-      const pop = $("#menu-pop");
-      pop.innerHTML = "";
-      const item = (label, fn, cls, disabled, title) => h("button", { type: "button", class: cls || "", disabled, title, onclick: () => { closePop(); fn(); } }, label);
-      pop.append(h("div", { class: "menu-list" },
-        item("Rename and describe…", () => openEditProfile(cur)),
-        item("New task set…", () => openNewProfile(), "", !enabled, enabled ? null : "Start the app with -profiles <folder>"),
-        cur && !cur.default ? [h("hr"), item("Delete task set…", () => deleteProfile(cur), "danger")] : null));
-    };
-    bar.append(h("button", { type: "button", class: "tb-btn", "aria-label": "More actions for this task set", title: "More", "aria-haspopup": "true",
-      onclick: (e) => openPop($("#menu-pop"), e.currentTarget, menu, "set-menu") }, icon("more")));
-    $("#lib-title").textContent = cur ? cur.name || cur.id : "Task set";
-    if (state.view === "tasks") setToolbarTitle();
+    bar.append(h("button", { type: "button", class: "icon-round", "aria-label": "More actions for this bench", "aria-haspopup": "true",
+      onclick: (e) => openMenu(e.currentTarget, [
+        ["Rename and describe…", () => openEditProfile(cur)],
+        ["Levels and categories", () => openCard("meta")],
+        ["Export JSON", () => $("#lib-export").click()],
+        cur && !cur.default ? "-" : null,
+        cur && !cur.default ? ["Delete bench…", () => deleteProfile(cur), "danger"] : null,
+      ]) }, icon("more")));
+    $("#lib-title").textContent = cur ? cur.name || cur.id : "Bench";
     const desc = $("#lib-profile-desc");
     desc.hidden = !(cur && (cur.description || cur.system_prompt));
     desc.innerHTML = "";
@@ -2256,22 +2350,23 @@
     for (const b of $$("#lib-tabs button")) b.setAttribute("aria-pressed", b.dataset.tab === tab ? "true" : "false");
     for (const p of $$(".lib-panel")) p.hidden = p.dataset.panel !== tab;
   }
-  // the sidebar's task sets
-  function renderSideSets() {
-    const box = $("#side-sets");
-    if (!box || STATIC) return;
+  // the Bench card's level strip: tap a level to fill it
+  function renderBenchStrip() {
+    const box = $("#bench-strip");
     box.innerHTML = "";
-    for (const p of infoProfiles()) box.append(h("a", { class: "side-item", href: "#tasks/" + encodeURIComponent(p.id), "data-route": "tasks/" + p.id, title: p.description || p.name || p.id },
-      icon("list"), h("span", { class: "side-label" }, p.name || p.id), h("span", { class: "side-count" }, p.tasks)));
-    const add = $("#side-newset");
-    add.disabled = !(state.info && state.info.profiles_enabled);
-    add.title = add.disabled ? "Start the app with -profiles <folder> to create task sets" : "Create a new task set";
-    markSide();
+    const levels = libLevels();
+    if (!levels.length) { box.append(h("span", { class: "muted" }, "No levels yet. Add them under Levels and categories.")); return; }
+    for (const l of levels) {
+      const n = lib.data.tasks.filter((t) => t.level === l).length;
+      box.append(h("button", { type: "button", class: "day", title: (levelInfo(l).name || "Level " + l) + " · open to add tasks",
+        onclick: () => { state.level = l; openCard("level"); } },
+        h("span", { class: "lab" }, "L" + l), h("span", { class: "num" }, n), h("span", { class: "cnt" }, n === 1 ? "task" : "tasks")));
+    }
   }
   async function deleteProfile(p) {
-    if (!confirm(`Delete the task set “${p.name}” and its ${p.tasks} tasks? Its folder is moved to the profiles/.trash folder (move it back to restore). Saved runs keep their results.`)) return;
+    if (!confirm(`Delete the bench “${p.name}” and its ${p.tasks} tasks? Its folder is moved to the profiles/.trash folder (move it back to restore). Saved runs keep their results.`)) return;
     const res = await libCall(() => api("/api/profiles/" + encodeURIComponent(p.id), { method: "DELETE" }));
-    if (res) { lib.flash = `Deleted “${p.name}” (moved to ${res.moved_to}).`; await selectLibProfile("default"); go("tasks/default"); }
+    if (res) { lib.flash = `Deleted “${p.name}” (moved to ${res.moved_to}).`; await selectLibProfile("default"); setStack(["home", "benches"]); }
   }
   function openEditProfile(p) {
     const name = h("input", { type: "text", value: p.name || "" });
@@ -2294,63 +2389,6 @@
       } }, "Save"),
     ]);
   }
-  function openNewProfile() {
-    const profs = infoProfiles();
-    const name = h("input", { type: "text", placeholder: "e.g. Invoice extraction" });
-    const id = h("input", { type: "text", placeholder: "invoice-extraction", spellcheck: "false" });
-    let idTouched = false;
-    name.oninput = () => { if (!idTouched) id.value = name.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40); };
-    id.oninput = () => { idTouched = true; };
-    const desc = h("textarea", { rows: 3, placeholder: "What should the models be good at? e.g. “Pull the invoice number, total and due date out of messy invoice emails.”" });
-    const sys = h("textarea", { rows: 2, placeholder: "e.g. “You extract data from invoices. Reply with exactly what is asked.”" });
-    const radio = (value, label, checked) => h("label", { class: "check" }, h("input", { type: "radio", name: "np-start", value, checked }), label);
-    const from = h("select", { "aria-label": "Profile to copy" }, profs.map((p) => h("option", { value: p.id }, p.name || p.id)));
-    const bundle = h("textarea", { rows: 6, class: "mono", spellcheck: "false", placeholder: "Paste an exported task file or an AI reply with a ```json block" });
-    const file = h("input", { type: "file", accept: ".json,.txt,.md,application/json", onchange: async (e) => { const f = e.target.files[0]; if (f) bundle.value = await f.text(); } });
-    const start = h("div", { class: "radio-list" },
-      radio("empty", "Empty: I'll define my own categories", true),
-      radio("standard", "Empty, with the 10 standard categories (counting, logic, JSON…)"),
-      h("div", { class: "actions" }, radio("copy", "A copy of"), from),
-      radio("import", "Import tasks from a file or AI reply"));
-    const importBox = h("div", { class: "fold-body", hidden: true }, h("div", { class: "actions" }, h("span", { class: "muted small" }, "From a file:"), file), bundle);
-    start.onchange = () => { importBox.hidden = $('input[name="np-start"]:checked', start).value !== "import"; };
-    from.onchange = () => { $('input[value="copy"]', start).checked = true; importBox.hidden = true; };
-    const err = h("div", { class: "form-error", role: "alert" });
-    openDialog("New profile", [
-      h("p", { class: "sub", style: "margin:0" }, "A profile is a separate task set with its own levels and categories, stored in its own folder. Existing profiles are not touched."),
-      h("div", { class: "two-col" }, fieldBox("Name", name), fieldBox("Id", id, "Folder name: lowercase letters, digits, - or _")),
-      fieldBox("Description", desc, "Used as the brief when you ask an AI to write tasks for this profile."),
-      fieldBox("System prompt (optional)", sys, "Sent as the system message with every task, the way you'd run the model in production."),
-      groupBox("Start with", start),
-      importBox,
-      err,
-    ], [
-      h("button", { type: "button", onclick: () => $("#lib-dialog").close() }, "Cancel"),
-      h("button", { type: "button", class: "primary", onclick: async () => {
-        err.textContent = "";
-        const mode = $('input[name="np-start"]:checked', start).value;
-        const body = { id: id.value.trim(), name: name.value.trim(), description: desc.value.trim(), system_prompt: sys.value.trim(),
-          standard_categories: mode === "standard", from: mode === "copy" ? from.value : "", bundle: mode === "import" ? bundle.value : null };
-        if (!body.id) { err.textContent = "Give the profile an id."; id.focus(); return; }
-        if (mode === "import" && !bundle.value.trim()) { err.textContent = "Paste or choose a task file."; bundle.focus(); return; }
-        const res = await fetch("/api/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-        let j = {};
-        try { j = await res.json(); } catch (e) { /* not JSON */ }
-        if (!res.ok) {
-          err.textContent = j.error || "Could not create the profile.";
-          if (j.report && j.report.errors) err.append(h("ul", { class: "issue-list" }, j.report.errors.slice(0, 50).map((x) => h("li", null, (x.index >= 0 ? `#${x.index + 1} ` : "") + x.message))));
-          return;
-        }
-        $("#lib-dialog").close();
-        const added = j.report ? ` Imported ${j.report.added.length} tasks.` : "";
-        lib.flash = `Created the task set “${j.profile.name}”.${added}`;
-        await selectLibProfile(j.profile.id);
-        go("tasks/" + j.profile.id);
-      } }, "Create profile"),
-    ]);
-    setTimeout(() => name.focus(), 30);
-  }
-
   // ---- dialog helpers
   // kind "inspector" opens the sheet as a panel on the right, so the list behind stays in view
   function openDialog(title, body, foot, wide, kind) {
@@ -2377,11 +2415,13 @@
   function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   // ---- task editor
-  function openTaskEditor(task, asCopy) {
+  // defaults: {level, category} for a new task (the Level card presets them)
+  function openTaskEditor(task, asCopy, defaults) {
     const d = lib.data, ro = !d.writable;
     const isNew = !task || asCopy;
     const src = task ? JSON.parse(JSON.stringify(task)) : {
-      id: "", level: Number(lib.level) || libLevels()[0] || 1, category: lib.cat || (d.categories[0] && d.categories[0].id) || "",
+      id: "", level: (defaults && defaults.level) || Number(lib.level) || libLevels()[0] || 1,
+      category: (defaults && defaults.category) || lib.cat || (d.categories[0] && d.categories[0].id) || "",
       prompt: "", check: { type: "equals", expected: "" }, gold: "", example: null };
     if (asCopy) src.id = src.id + "-copy";
     const used = task && !asCopy ? (d.usage || {})[task.id] || 0 : 0;
@@ -2505,7 +2545,7 @@
       task && !asCopy && used ? h("button", { type: "button", onclick: () => save(true), title: "Keep the old task and save this as a new one (change the id first)" }, "Save as new") : null,
       h("button", { type: "button", class: "primary", onclick: () => save(false) }, isNew ? "Add task" : "Save"),
     ];
-    const dlg = openDialog(isNew ? (asCopy ? "Copy of " + task.id : "New task") : "Edit " + task.id, body, foot, false, "inspector");
+    const dlg = openDialog(isNew ? (asCopy ? "Copy of " + task.id : "New task") : "Edit " + task.id, body, foot);
     dlg.oninput = recheck;
     f.type.onchange = () => { showCheckFields(); recheck(); };
     recheck();
@@ -2515,14 +2555,16 @@
   // ---- Add tasks: ① brief → ② copy the prompt → ③ paste the reply → ④ check and import
   // One sheet for drafting with an AI assistant and for importing a file. Step 4 previews with
   // skip_invalid (merge mode), so rejected tasks and the counts for the rest show together.
-  function openAddTasks(startStep, prefill) {
+  // opts: {level} when opened for one level from the Level card
+  function openAddTasks(startStep, prefill, opts) {
+    opts = opts || {};
     const d = lib.data;
     if (!d) return;
-    const setName = profileLabel(lib.profile);
+    const setName = profileLabel(lib.profile) + (opts.level ? `, level ${opts.level}` : "");
     const st = { step: startStep || 1, report: null, ok: false, checkedFor: null, error: "" };
 
     // ① brief: today's Prompt for AI options
-    const levels = new Set([Number(lib.level) || libLevels()[0] || 1]);
+    const levels = new Set([opts.level || Number(lib.level) || libLevels()[0] || 1]);
     const cats = new Set(lib.cat ? [lib.cat] : d.categories.map((c) => c.id));
     const count = h("input", { type: "number", min: 1, max: 200, value: 10 });
     const prefix = h("input", { type: "text", value: "ai", spellcheck: "false" });
@@ -2557,6 +2599,7 @@
     const modeVal = () => $('input[name="imp-mode"]:checked', mode).value;
     const level = h("select", null, h("option", { value: "" }, "— must be set on each task —"),
       Array.from({ length: d.max_level }, (_, i) => h("option", { value: i + 1 }, "Level " + (i + 1))));
+    if (opts.level) level.value = String(opts.level);
     // ④ the check
     const out = h("div", { class: "import-report" });
     const leave = h("input", { type: "checkbox", class: "switch", checked: true, onchange: () => render() });
@@ -2737,111 +2780,529 @@
     for (const b of $$("#lib-tabs button")) b.onclick = () => { lib.tab = b.dataset.tab; showLibTab(); };
     $("#lib-run").onclick = () => {
       runForm.profiles = new Set([lib.profile]); store.set("runProfiles", [...runForm.profiles]);
-      syncRunLevels(); state.showLive = false; go("run");
+      syncRunLevels(); openCard("run");
     };
-    $("#side-newset").onclick = () => openNewProfile();
+    $("#lib-meta").onclick = () => openCard("meta");
   }
 
-  // ---------------------------------------------------------------- routing & boot
-  // Routes: results/<screen>, run, history, tasks/<task set>. The old #dashboard, #runs and #tasks still work.
-  const VIEWS = ["results", "run", "history", "tasks"];
-  function currentRoute() {
-    return state.view === "results" ? "results/" + state.screen : state.view === "tasks" ? "tasks/" + encodeURIComponent(lib.profile) : state.view;
+  // ---------------------------------------------------------------- cards: one job each, in a stack
+  // Opening a card pushes it; the card underneath peeks out above it. Back (or Esc) pops it. "Done"
+  // buttons jump to a named stack with setStack. Every card has a route, so a refresh lands on it.
+  const CARD = {
+    home: { label: "Home", tab: "home" },
+    benches: { label: "Benches", tab: "benches" },
+    newbench: { label: "New bench", tab: "benches" },
+    bench: { label: () => profileLabel(lib.profile), tab: "benches" },
+    level: { label: () => "Level " + state.level, tab: "benches" },
+    meta: { label: "Levels and categories", tab: "benches" },
+    run: { label: "Run setup", tab: "main" },
+    running: { label: "Running", tab: "main" },
+    runs: { label: "Runs", tab: "runs" },
+    custom: { label: "Custom view", tab: "runs" },
+    models: { label: "Choose models", tab: "runs" },
+    result: { label: "Result", tab: "runs" },
+    more: { label: "More", tab: "more" },
+  };
+  const STATIC_CARDS = ["home", "runs", "custom", "models", "result", "more"]; // a report has no server: no benches, no runs
+  const STACK = [];
+  function top() { return STACK[STACK.length - 1] || "home"; }
+  const cardEl = (id) => document.querySelector(`.cv[data-card="${id}"]`);
+  const cardLabel = (id) => { const l = CARD[id].label; return typeof l === "function" ? l() : l; };
+
+  function openCard(id) {
+    if (STATIC && !STATIC_CARDS.includes(id)) return;
+    const i = STACK.indexOf(id);
+    if (i >= 0) STACK.splice(i + 1); else STACK.push(id);
+    showStack(false);
   }
+  function setStack(ids) {
+    STACK.splice(0, STACK.length, ...ids.filter((id) => !STATIC || STATIC_CARDS.includes(id)));
+    if (!STACK.length) STACK.push("home");
+    showStack(false);
+  }
+  function back() {
+    if (STACK.length > 1) { STACK.pop(); showStack(true); }
+  }
+  function showStack(goingBack) {
+    closePop();
+    hideTip();
+    const id = top();
+    const before = (document.querySelector(".cv.active") || {}).dataset;
+    for (const el of $$(".cv")) {
+      const k = STACK.lastIndexOf(el.dataset.card);
+      const depth = k < 0 ? -1 : STACK.length - 1 - k;
+      el.hidden = depth < 0 || depth > 2;
+      el.classList.toggle("active", depth === 0);
+      el.classList.toggle("behind-1", depth === 1);
+      el.classList.toggle("behind-2", depth === 2);
+      el.inert = depth > 0; // only the top card takes input
+    }
+    const el = cardEl(id);
+    if (!before || before.card !== id) {
+      el.classList.remove("enter", "enter-back");
+      void el.offsetWidth; // restart the animation
+      el.classList.add(goingBack ? "enter-back" : "enter");
+    }
+    const parent = STACK[STACK.length - 2];
+    for (const b of $$(".cv-back", el)) {
+      b.hidden = !parent;
+      if (parent) b.querySelector(".cv-back-label").textContent = cardLabel(parent);
+    }
+    el.querySelector(".cv-foot").append($("#dock")); // the dock lives in the top card
+    renderCard(id);
+    renderDock();
+    renderStageHud();
+    el.querySelector(".cv-body").scrollTop = goingBack ? el.querySelector(".cv-body").scrollTop : 0;
+    if (!goingBack || !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    try { history.replaceState(null, "", "#" + routeOf(id)); } catch (e) { /* some browsers refuse on file URLs */ }
+  }
+  function renderCard(id) {
+    const f = {
+      home: renderHome, benches: renderBenches, newbench: renderNewBench, bench: renderBenchCard, level: renderLevel,
+      meta: () => (lib.data ? Promise.resolve() : loadLibrary()).then(() => { renderLibLevels(); renderLibCats(); }).catch((e) => toast(e.message)),
+      run: renderRunCard, running: renderProgress, runs: renderRuns, custom: renderCustom, models: renderModelsCard, result: renderDashboard, more: renderMore,
+    }[id];
+    if (f) f();
+  }
+  function routeOf(id) {
+    const b = "bench/" + encodeURIComponent(lib.profile);
+    return { bench: b, level: `${b}/level/${state.level}`, meta: `${b}/meta`, newbench: "benches/new", runs: "results",
+      custom: "results/custom", models: "results/models", result: "result/" + state.screen }[id] || id;
+  }
+  // go: a route (the hash) → a whole stack. Old links (#dashboard, #runs, #history, #tasks, #results/<tab>) still work.
   function go(route) {
     route = String(route || "").replace(/^#/, "");
-    const slash = route.indexOf("/");
-    let view = slash < 0 ? route : route.slice(0, slash);
-    let sub = "";
-    try { sub = slash < 0 ? "" : decodeURIComponent(route.slice(slash + 1)); } catch (e) { /* bad escape */ }
-    if (view === "dashboard" || !view) view = "results";
-    if (view === "runs") view = "history";
-    if (!VIEWS.includes(view)) view = "results";
-    if (STATIC && (view === "run" || view === "tasks")) view = "results";
-    const before = currentRoute();
-    if (view === "results" && SCREENS.some((s) => s.id === sub)) { state.screen = sub; store.set("screen", sub); }
-    closePop();
-    document.documentElement.classList.remove("side-open");
-    state.view = view;
-    for (const v of $$(".view")) v.hidden = v.id !== "view-" + view;
-    $("#tb-results").hidden = view !== "results";
-    setToolbarTitle();
-    if (view === "results") renderDashboard();
-    if (view === "history") renderRuns();
-    if (view === "run") {
-      renderRunProfiles(); renderLevelChips(); updateEstimate();
-      renderProgress();
-      if (!runForm.started) {
-        runForm.started = true;
-        const saved = store.get("provider", "ollama");
-        selectProvider(((state.info && state.info.providers) || []).some((p) => p.name === saved) ? saved : "ollama");
+    const [a, b, c, d] = route.split("/").map((p) => { try { return decodeURIComponent(p); } catch (e) { return p; } });
+    const screen = (s) => { if (SCREENS.some((x) => x.id === s)) { state.screen = s; store.set("screen", s); } };
+    let ids = ["home"];
+    if (a === "benches") ids = b === "new" ? ["home", "benches", "newbench"] : ["home", "benches"];
+    else if (a === "bench" || a === "tasks") {
+      if (b) setLibProfile(b);
+      ids = ["home", "benches", "bench"];
+      if (c === "level") { state.level = Number(d) || 1; ids.push("level"); } else if (c === "meta") ids.push("meta");
+    } else if (a === "run") ids = ["home", "run"];
+    else if (a === "running") ids = ["home", "running"];
+    else if (a === "results" && b === "custom") ids = ["home", "runs", "custom"];
+    else if (a === "results" && b === "models") ids = ["home", "runs", "custom", "models"];
+    else if (a === "results" && b) { screen(b); ids = ["home", "runs", "result"]; }
+    else if (a === "results" || a === "runs" || a === "history") ids = ["home", "runs"];
+    else if (a === "result" || a === "dashboard") { screen(b); ids = ["home", "runs", "result"]; }
+    else if (a === "more") ids = ["home", "more"];
+    setStack(ids);
+  }
+  function setLibProfile(id) {
+    if (!id || id === lib.profile) return;
+    lib.profile = id; store.set("libProfile", id);
+    lib.q = lib.level = lib.cat = lib.type = ""; lib.data = null;
+  }
+
+  // ---- the dock: Home · Benches · ＋ · Results · More. ＋ starts a run, shows one in progress, or becomes Start.
+  function ring(p) {
+    const c = 2 * Math.PI * 9;
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 22 22"); s.setAttribute("class", "ring"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = `<circle class="track" cx="11" cy="11" r="9"/><circle class="bar" cx="11" cy="11" r="9" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - p)).toFixed(2)}"/>`;
+    return s;
+  }
+  function renderDock() {
+    const dock = $("#dock"), id = top(), tab = (CARD[id] || CARD.home).tab;
+    for (const b of $$("[data-tab]", dock)) {
+      b.classList.toggle("on", b.dataset.tab === tab);
+      if (b.dataset.tab === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    }
+    const main = $("#dock-main");
+    main.innerHTML = "";
+    if (STATIC) { main.hidden = true; return; }
+    // on a card with one main action, the centre button is that action
+    if (id === "run") {
+      main.dataset.mode = "start";
+      main.append(icon("play"), h("span", null, "Start"), h("kbd", null, "⌘↩"));
+      main.setAttribute("aria-label", "Start the run");
+      main.disabled = !!(state.active && !state.active.id);
+    } else if (id === "newbench") {
+      main.dataset.mode = "create";
+      main.append(icon("check"), h("span", null, "Create"));
+      main.setAttribute("aria-label", "Create the bench");
+      main.disabled = !(state.info && state.info.profiles_enabled);
+    } else if (state.active) {
+      const a = state.active;
+      main.dataset.mode = "running";
+      main.append(ring(a.total ? (a.done || 0) / a.total : 0), h("span", null, `${a.done || 0}/${a.total || 0}`));
+      main.setAttribute("aria-label", "Open the running benchmark");
+      main.disabled = false;
+    } else {
+      main.dataset.mode = "new";
+      main.append(icon("plus"));
+      main.setAttribute("aria-label", "Run a bench");
+      main.disabled = false;
+    }
+    main.title = main.getAttribute("aria-label");
+  }
+
+  // ---- tile: the reference's list row
+  // o: {icon | mono, monoColor, title, sub, end: [big, small] | node, onclick, menu, check, star: {on, onclick}, disabled}
+  function tile(o) {
+    const click = o.onclick && !o.disabled;
+    const el = h("div", { class: "tile" + (click ? " click" : "") + (o.disabled ? " disabled" : ""), role: click ? "button" : null, tabindex: click ? "0" : null,
+      "aria-pressed": o.check != null ? (o.check ? "true" : "false") : null });
+    if (o.check != null) el.append(h("span", { class: "tile-check" + (o.check ? " on" : ""), "aria-hidden": "true" }, o.check ? "✓" : ""));
+    if (o.icon || o.mono != null) {
+      const ic = h("span", { class: "ic", "aria-hidden": "true", style: o.monoColor ? `background:${o.monoColor};color:#fff` : null });
+      if (o.icon) ic.append(icon(o.icon)); else ic.textContent = o.mono;
+      el.append(ic);
+    }
+    el.append(h("div", { class: "t-main" }, h("div", { class: "t-title" }, o.title), o.sub ? h("div", { class: "t-sub" }, o.sub) : null));
+    if (o.end) el.append(Array.isArray(o.end) ? h("div", { class: "t-end" }, h("span", { class: "t-big" }, o.end[0]), o.end[1] ? h("span", { class: "t-small" }, o.end[1]) : null) : o.end);
+    if (o.star) el.append(h("button", { type: "button", class: "star" + (o.star.on ? " on" : ""), "aria-pressed": o.star.on ? "true" : "false",
+      "aria-label": "Compare in colour", title: "Compare in colour (up to 6)", onclick: (e) => { e.stopPropagation(); o.star.onclick(); } }, o.star.on ? "★" : "☆"));
+    if (o.menu) el.append(h("button", { type: "button", class: "kebab", "aria-label": "More actions", "aria-haspopup": "true",
+      onclick: (e) => { e.stopPropagation(); openMenu(e.currentTarget, o.menu, "tile"); } }, icon("more")));
+    if (click) {
+      el.addEventListener("click", o.onclick);
+      el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); o.onclick(e); } });
+    }
+    return el;
+  }
+  const excerpt = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+  // ---- Home: where am I, and what's next
+  function renderHome() {
+    const now = new Date();
+    $("#home-date").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+    const st = $("#home-status");
+    st.innerHTML = "";
+    if (STATIC) st.append(h("span", { class: "conn" }, "Offline report"));
+    else if (state.ollama) st.append(h("span", { class: "conn" + (state.ollama.ok ? " ok" : "") },
+      state.ollama.ok ? `Ollama · ${state.ollama.n} model${state.ollama.n === 1 ? "" : "s"}` : "Ollama isn’t running"));
+    // the week strip: this week, or the newest run's week when this week has none
+    const dayKey = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+    const byDay = new Map();
+    for (const r of state.runsMeta) if (r.created) { const k = dayKey(r.created); byDay.set(k, (byDay.get(k) || []).concat(r)); }
+    const today = dayKey(now);
+    const mondayOf = (t) => { const x = new Date(t); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return dayKey(x); };
+    const week = (start) => Array.from({ length: 7 }, (_, i) => { const x = new Date(start); x.setDate(x.getDate() + i); return dayKey(x); });
+    const newest = state.runsMeta.find((r) => r.created);
+    let days = week(mondayOf(today));
+    if (!days.some((k) => byDay.has(k)) && newest) days = week(mondayOf(dayKey(newest.created)));
+    const sel = state.homeDay != null && days.includes(state.homeDay) ? state.homeDay : days.includes(today) && (byDay.has(today) || !newest) ? today : newest ? dayKey(newest.created) : today;
+    const strip = $("#home-strip");
+    strip.innerHTML = "";
+    for (const k of days) {
+      const d = new Date(k), n = (byDay.get(k) || []).length;
+      strip.append(h("button", { type: "button", class: "day" + (k === sel ? " on" : ""), "aria-pressed": k === sel ? "true" : "false",
+        title: n ? `${n} run${n === 1 ? "" : "s"}` : "No runs", onclick: () => { state.homeDay = k; renderHome(); } },
+        h("span", { class: "lab" }, d.toLocaleDateString([], { weekday: "short" })), h("span", { class: "num" }, d.getDate()), h("span", { class: "dot" + (n ? " has" : "") })));
+    }
+    const tiles = $("#home-tiles");
+    tiles.innerHTML = "";
+    // the picked day's runs
+    const dayRuns = byDay.get(sel) || [];
+    if (dayRuns.length) tiles.append(tile({ icon: "clock",
+      title: `${dayRuns.length} run${dayRuns.length === 1 ? "" : "s"} ${sel === today ? "today" : "on " + new Date(sel).toLocaleDateString([], { weekday: "long" })}`,
+      sub: dayRuns.slice(0, 3).map((r) => r.name || r.id).join(" · "), onclick: dayRuns.length === 1 ? () => openRun(dayRuns[0].id) : () => openCard("runs") }));
+    // the pick for the runs ticked now
+    const has = computeDashboard();
+    if (has && state.filters.profile !== "__all") {
+      const best = computePick().ok[0];
+      tiles.append(best
+        ? tile({ icon: "star", title: "Use " + best.c.model, sub: `${profileLabel(state.filters.profile)} · ${pct(best.c.stats.acc)} · ${secs(best.c.stats.avgSec)} per answer` + (best.size ? " · " + gb(best.size) : ""),
+          onclick: () => { state.screen = "pick"; openCard("result"); } })
+        : tile({ icon: "star", title: "Nothing fits your limits", sub: `${profileLabel(state.filters.profile)} · open Pick to see the closest model`, onclick: () => { state.screen = "pick"; openCard("result"); } }));
+    } else if (has) tiles.append(tile({ icon: "star", title: "All benches, side by side", sub: "Open the result", onclick: () => openCard("result") }));
+    // the run going on now, or the latest one
+    const a = state.active;
+    if (a) tiles.append(tile({ icon: "play", title: `${a.name || "A run"} is running`, sub: `${a.done || 0} of ${a.total || 0} answers`, onclick: () => setStack(["home", "running"]) }));
+    else if (newest && !dayRuns.includes(newest)) tiles.append(tile({ icon: "clock", title: "Last run: " + (newest.name || newest.id),
+      sub: [(newest.profiles || ["default"]).map(profileLabel).join(", "), newest.scored ? pct(newest.passed / newest.scored) + " passed" : "", dayOf(newest.created)].filter(Boolean).join(" · "),
+      onclick: () => openRun(newest.id) }));
+    if (STATIC) tiles.append(tile({ icon: "layers", title: `${state.runsMeta.length} run${state.runsMeta.length === 1 ? "" : "s"} in this report`, sub: "Open one, or combine them", onclick: () => openCard("runs") }));
+    else {
+      const profs = infoProfiles(), tasks = profs.reduce((s, p) => s + (p.tasks || 0), 0);
+      tiles.append(tile({ icon: "list", title: `${profs.length} bench${profs.length === 1 ? "" : "es"}`, sub: `${tasks} tasks · create, fill and run them`, onclick: () => openCard("benches") }));
+      if (!state.runsMeta.length) tiles.append(tile({ icon: "play", title: "Run the built-in Default bench", sub: "100 tasks, 10 levels: a quick first look at your models",
+        onclick: () => runBench("default") }));
+    }
+  }
+
+  // ---- Benches: the list, and a way to create one
+  function renderBenches() {
+    const profs = infoProfiles();
+    $("#benches-crumb").textContent = `Benches · ${profs.length}`;
+    const box = $("#benches-list");
+    box.innerHTML = "";
+    const enabled = !!(state.info && state.info.profiles_enabled);
+    box.append(tile({ icon: "plus", title: "Create new bench", sub: enabled ? "Name it, set its levels and categories, then fill it level by level" : "Start the app with -profiles <folder> to create benches",
+      onclick: () => openCard("newbench"), disabled: !enabled }));
+    for (const p of profs) {
+      const nl = new Set([...Object.keys(p.levels || {}).map(Number), ...(p.level_info || []).map((x) => x.level)]).size;
+      const nc = (p.categories || []).length;
+      const open = () => { setLibProfile(p.id); openCard("bench"); };
+      box.append(tile({ icon: "list", title: p.name || p.id,
+        sub: `${p.tasks} task${p.tasks === 1 ? "" : "s"} · ${nl} level${nl === 1 ? "" : "s"} · ${nc} categor${nc === 1 ? "y" : "ies"}` + (p.default ? " · built-in" : ""),
+        onclick: open,
+        menu: [["Open", open], ["Run this bench", () => runBench(p.id)], ["Add tasks", () => addTasksTo(p.id)],
+          ["Export JSON", () => { location.href = "/api/library/export?profile=" + encodeURIComponent(p.id); }],
+          ["Rename and describe…", () => openEditProfile(p)],
+          p.default ? null : "-", p.default ? null : ["Delete bench…", () => deleteProfile(p), "danger"]] }));
+    }
+  }
+  function runBench(id) {
+    runForm.profiles = new Set([id]); store.set("runProfiles", [...runForm.profiles]);
+    syncRunLevels();
+    openCard("run");
+  }
+  async function addTasksTo(id) {
+    setLibProfile(id);
+    try { await loadLibrary(); renderLibrary(); openAddTasks(1); } catch (e) { alert(e.message); }
+  }
+  function renderBenchCard() {
+    if (lib.data) renderLibrary();
+    else { $("#lib-title").textContent = profileLabel(lib.profile); $("#lib-summary").textContent = "Bench · loading…"; }
+    loadLibrary().then(renderLibrary).catch((e) => { $("#lib-summary").textContent = "Could not load the bench: " + e.message; });
+  }
+
+  // ---- New bench: a name, a number of levels, named categories. One atomic create call.
+  const nb = { levels: 5, cats: 3, names: [], idTouched: false };
+  const slug = (s, sep) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, sep || "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, sep === "_" ? 32 : 40);
+  const startMode = () => ($("#nb-start input:checked") || {}).value || "shape";
+  function renderNewBench() {
+    const enabled = !!(state.info && state.info.profiles_enabled);
+    $("#nb-create").disabled = !enabled;
+    if (!enabled) $("#nb-error").textContent = "Benches can't be created: start the app with -profiles <folder>.";
+    $("#nb-levels").textContent = nb.levels;
+    $("#nb-cats").textContent = nb.cats;
+    const box = $("#nb-catnames");
+    while (box.children.length < nb.cats) {
+      const i = box.children.length;
+      box.append(h("input", { type: "text", "aria-label": `Category ${i + 1} name`, placeholder: `Category ${i + 1}`, value: nb.names[i] || "",
+        oninput: (e) => { nb.names[i] = e.target.value; } }));
+    }
+    while (box.children.length > nb.cats) box.lastChild.remove();
+    const from = $("#nb-from"), keep = from.value;
+    from.innerHTML = "";
+    for (const p of infoProfiles()) from.append(h("option", { value: p.id }, p.name || p.id));
+    if (keep) from.value = keep;
+  }
+  function wireNewBench() {
+    for (const b of $$("#nb-form [data-count]")) b.onclick = () => {
+      const k = b.dataset.count;
+      nb[k] = Math.max(1, Math.min(k === "levels" ? 20 : 30, nb[k] + Number(b.dataset.d)));
+      renderNewBench();
+    };
+    $("#nb-name").oninput = () => { if (!nb.idTouched) $("#nb-id").value = slug($("#nb-name").value); };
+    $("#nb-id").oninput = () => { nb.idTouched = !!$("#nb-id").value; };
+    $("#nb-start").onchange = () => { $("#nb-bundle").hidden = startMode() !== "import"; };
+    $("#nb-from").onchange = () => { $('#nb-start input[value="copy"]').checked = true; $("#nb-bundle").hidden = true; };
+    $("#nb-form").onsubmit = createBench;
+  }
+  async function createBench(e) {
+    e.preventDefault();
+    const err = $("#nb-error");
+    err.textContent = "";
+    const name = $("#nb-name").value.trim();
+    const id = $("#nb-id").value.trim() || slug(name);
+    if (!name) { err.textContent = "Give the bench a name."; $("#nb-name").focus(); return; }
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) { err.textContent = "The id must be 1–40 lowercase letters, digits, - or _ (open More)."; return; }
+    const mode = startMode();
+    const body = { id, name, description: $("#nb-desc").value.trim(), system_prompt: $("#nb-sys").value.trim() };
+    const levels = Array.from({ length: nb.levels }, (_, i) => ({ level: i + 1 }));
+    if (mode === "shape") {
+      const used = new Set();
+      const categories = Array.from({ length: nb.cats }, (_, i) => {
+        const label = (nb.names[i] || "").trim() || `Category ${i + 1}`;
+        let cid = slug(label, "_");
+        if (!/^[a-z]/.test(cid)) cid = ("c_" + cid).slice(0, 32).replace(/_+$/, "") || `category_${i + 1}`;
+        while (used.has(cid)) cid = (cid + "_" + (i + 1)).slice(-32).replace(/^[^a-z]+/, "c");
+        used.add(cid);
+        return { id: cid, label };
+      });
+      body.bundle = { categories, levels, tasks: [] };
+    } else if (mode === "standard") {
+      body.standard_categories = true;
+      body.bundle = { categories: [], levels, tasks: [] };
+    } else if (mode === "copy") body.from = $("#nb-from").value;
+    else {
+      if (!$("#nb-bundle").value.trim()) { err.textContent = "Paste or choose a task file."; return; }
+      body.bundle = $("#nb-bundle").value;
+    }
+    $("#nb-create").disabled = true;
+    try {
+      const res = await fetch("/api/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      let j = {};
+      try { j = await res.json(); } catch (x) { /* not JSON */ }
+      if (!res.ok) {
+        err.textContent = j.error || "Could not create the bench.";
+        if (j.report && j.report.errors) err.append(h("ul", { class: "issue-list" }, j.report.errors.slice(0, 50).map((x) => h("li", null, (x.index >= 0 ? `#${x.index + 1} ` : "") + x.message))));
+        return;
       }
-    }
-    if (view === "tasks") {
-      const id = sub || lib.profile;
-      if (id !== lib.profile) {
-        selectLibProfile(id).catch((e) => { $("#lib-summary").textContent = "Could not load the task set: " + e.message; });
-      } else {
-        if (lib.data) renderLibrary();
-        loadLibrary().then(renderLibrary).catch((e) => { $("#lib-summary").textContent = "Could not load the task set: " + e.message; });
-      }
-    }
-    syncSubbar();
-    markSide();
-    renderStageHud();
-    if (currentRoute() !== before) window.scrollTo(0, 0);
-    try { history.replaceState(null, "", "#" + currentRoute()); } catch (e) { /* some browsers refuse on file URLs */ }
-  }
-  function setToolbarTitle() {
-    const t = $("#tb-title");
-    t.innerHTML = "";
-    const scr = SCREENS.find((s) => s.id === state.screen) || SCREENS[0];
-    const [section, page] = state.view === "results" ? ["Results", scr.label] : state.view === "run" ? ["Runs", "New run"]
-      : state.view === "history" ? ["Runs", "History"] : ["Task sets", profileLabel(lib.profile)];
-    t.append(section + "  ›  ", h("b", null, page));
-  }
-  function markSide() {
-    const route = currentRoute();
-    for (const a of $$(".side-item[data-route]")) {
-      const r = a.dataset.route;
-      const on = state.view === "tasks" ? r === "tasks/" + lib.profile : r === route;
-      a.classList.toggle("active", on);
-      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      lib.flash = `Created the bench “${j.profile.name}”.` + (j.report ? ` Imported ${j.report.added.length} tasks.` : "");
+      $("#nb-form").reset();
+      Object.assign(nb, { levels: 5, cats: 3, names: [], idTouched: false });
+      $("#nb-catnames").innerHTML = "";
+      $("#nb-bundle").hidden = true;
+      setLibProfile(j.profile.id);
+      await libraryChanged();
+      state.level = libLevels()[0] || 1;
+      setStack(mode === "copy" || mode === "import" ? ["home", "benches", "bench"] : ["home", "benches", "bench", "level"]);
+    } catch (x) {
+      err.textContent = x.message;
+    } finally {
+      $("#nb-create").disabled = !(state.info && state.info.profiles_enabled);
     }
   }
-  async function refreshMeta() { await loadRunsMeta(); if (state.view === "history") renderRuns(); }
+
+  // ---- Level n: fill one level, category by category
+  const lvOpen = new Set(); // categories expanded on the Level card
+  function renderLevel() {
+    if (!lib.data) { loadLibrary().then(() => { renderLibrary(); renderLevel(); }).catch((e) => toast(e.message)); return; }
+    const d = lib.data, ro = !d.writable, levels = libLevels();
+    if (!levels.includes(state.level)) state.level = levels[0] || 1;
+    const n = state.level, i = levels.indexOf(n), info = levelInfo(n);
+    const contiguous = levels.every((l, k) => l === k + 1);
+    $("#level-crumb").textContent = `${profileLabel(lib.profile)} · level ${n}` + (contiguous ? ` of ${levels.length}` : "");
+    $("#level-title").textContent = info.name ? `Level ${n}: ${info.name}.` : `Level ${n}.`;
+    for (const b of $$('.cv[data-card="level"] .cv-back-label')) b.textContent = cardLabel(STACK[STACK.length - 2] || "home");
+    const strip = $("#level-strip");
+    strip.innerHTML = "";
+    for (const l of levels) {
+      const k = d.tasks.filter((t) => t.level === l).length;
+      strip.append(h("button", { type: "button", class: "day" + (l === n ? " on" : ""), "aria-pressed": l === n ? "true" : "false", title: levelInfo(l).name || "Level " + l,
+        onclick: () => { state.level = l; renderLevel(); try { history.replaceState(null, "", "#" + routeOf("level")); } catch (e) { /* file URL */ } } },
+        h("span", { class: "lab" }, "L" + l), h("span", { class: "num" }, k), h("span", { class: "cnt" }, k === 1 ? "task" : "tasks")));
+    }
+    const tiles = $("#level-tiles");
+    tiles.innerHTML = "";
+    if (!d.categories.length) tiles.append(tile({ icon: "layers", title: "No categories yet", sub: "Add some under Levels and categories first", onclick: () => openCard("meta") }));
+    for (const c of d.categories) {
+      const tasks = d.tasks.filter((t) => t.level === n && t.category === c.id);
+      const open = lvOpen.has(c.id);
+      tiles.append(tile({ icon: "layers", title: CAT_LABEL[c.id] || c.label || c.id,
+        sub: tasks.length ? `${tasks.length} task${tasks.length === 1 ? "" : "s"}` + (open ? "" : " · " + excerpt(tasks[0].prompt, 60)) : "No tasks yet",
+        end: tasks.length ? h("span", { class: "t-small" }, open ? "Hide" : "Show") : null,
+        onclick: tasks.length ? () => { open ? lvOpen.delete(c.id) : lvOpen.add(c.id); renderLevel(); } : (ro ? null : () => openTaskEditor(null, false, { level: n, category: c.id })),
+        menu: ro ? null : [["Add a task here", () => openTaskEditor(null, false, { level: n, category: c.id })]] }));
+      if (open) tiles.append(h("div", { class: "tile-sublist" },
+        tasks.map((t) => h("button", { type: "button", class: "sub-row", title: "Edit " + t.id, onclick: () => openTaskEditor(t) },
+          h("span", { class: "mono" }, t.id), h("span", { class: "txt" }, excerpt(t.prompt, 90)))),
+        ro ? null : h("button", { type: "button", class: "sub-row", onclick: () => openTaskEditor(null, false, { level: n, category: c.id }) }, h("span", { class: "txt" }, "＋ Add a task to " + (CAT_LABEL[c.id] || c.id)))));
+    }
+    for (const id of ["#lv-add", "#lv-import", "#lv-draft"]) $(id).disabled = ro;
+    const next = levels[i + 1];
+    $("#lv-next").disabled = next == null;
+    $("#lv-next").textContent = next == null ? "Last level" : `Level ${next} →`;
+  }
+
+  // ---- Run setup
+  function renderRunCard() {
+    renderRunProfiles(); renderLevelChips(); updateEstimate();
+    if (!runForm.started) {
+      runForm.started = true;
+      const saved = store.get("provider", "ollama");
+      selectProvider(((state.info && state.info.providers) || []).some((p) => p.name === saved) ? saved : "ollama");
+    }
+  }
+
+  // ---- Custom view: tick runs, choose the bench
+  function renderCustom() {
+    const runs = state.runsMeta.filter((r) => r.status !== "running");
+    const setsOf = (r) => (r.profiles && r.profiles.length ? r.profiles : ["default"]);
+    const profs = [...new Set(runs.flatMap(setsOf))];
+    if (!state.customSet || (state.customSet !== "__all" && !profs.includes(state.customSet)))
+      state.customSet = profs.includes(state.filters.profile) ? state.filters.profile : profs[0] || "default";
+    const sets = $("#custom-sets");
+    sets.innerHTML = "";
+    sets.append(h("span", { class: "strip-label" }, "Bench"));
+    const chip = (value, label) => h("button", { type: "button", class: "chip", "aria-pressed": state.customSet === value ? "true" : "false",
+      onclick: () => { state.customSet = value; renderCustom(); } }, label);
+    for (const p of profs) sets.append(chip(p, profileLabel(p)));
+    if (profs.length > 1) sets.append(chip("__all", "All, side by side"));
+    const shown = state.customSet === "__all" ? runs : runs.filter((r) => setsOf(r).includes(state.customSet));
+    const list = $("#custom-runs");
+    list.innerHTML = "";
+    if (!shown.length) list.append(h("p", { class: "muted" }, "No runs for this bench yet."));
+    for (const r of shown) {
+      const on = state.selectedRuns.has(r.id);
+      list.append(tile({ check: on, title: r.name || r.id,
+        sub: [(r.models || []).length + " model" + ((r.models || []).length === 1 ? "" : "s"), levelSpan(r.levels || []), dayOf(r.created)].join(" · "),
+        end: [r.scored ? pct(r.passed / r.scored) : "–", `${r.done}/${r.total || r.done}`],
+        onclick: () => { on ? state.selectedRuns.delete(r.id) : state.selectedRuns.add(r.id); selectionChanged(); renderCustom(); } }));
+    }
+    const k = shown.filter((r) => state.selectedRuns.has(r.id)).length;
+    $("#custom-count").textContent = `${k} of ${shown.length} ticked`;
+    $("#custom-next").disabled = !k;
+    $("#custom-next").onclick = async () => {
+      const ids = new Set(shown.map((r) => r.id));
+      state.selectedRuns = new Set([...state.selectedRuns].filter((id) => ids.has(id)));
+      state.filters.profile = state.customSet; state.compare = []; state.slots.clear(); state.excluded.clear();
+      selectionChanged();
+      await ensureLoaded();
+      MODEL = null;
+      openCard("models");
+    };
+  }
+
+  // ---- Choose models: include or leave out each configuration; star up to 6 to compare
+  function renderModelsCard() {
+    MODEL = MODEL || buildModel();
+    const box = $("#models-list");
+    box.innerHTML = "";
+    if (!MODEL.results.length) { box.append(h("p", { class: "muted" }, "No runs ticked. Go back and tick some.")); $("#models-next").disabled = true; return; }
+    computeDashboard(); // also fills the default comparison
+    const all = configsOf(filtered(MODEL, true));
+    for (const c of all) {
+      const inc = !state.excluded.has(c.key), on = state.compare.includes(c.key);
+      box.append(tile({ check: inc, mono: mono(c.model), monoColor: on && inc ? colorOf(c.key) : null, title: c.model,
+        sub: `${cfgWords(c)} · ${c.stats.attempted} answers`, end: [pct(c.stats.acc), secs(c.stats.avgSec)],
+        onclick: () => { inc ? state.excluded.add(c.key) : state.excluded.delete(c.key); MATRIX = null; renderModelsCard(); },
+        star: { on: on && inc, onclick: () => { state.excluded.delete(c.key); toggleCompare(c.key); } } }));
+    }
+    const n = all.filter((c) => !state.excluded.has(c.key)).length;
+    $("#models-count").textContent = `${n} of ${all.length} included · ${state.compare.length} compared`;
+    $("#models-next").disabled = !n;
+  }
+
+  // ---- More: settings and app-wide tools
+  function renderMore() {
+    const box = $("#more-list");
+    box.innerHTML = "";
+    const theme = store.get("theme", null);
+    const dark = document.documentElement.dataset.themeResolved === "dark";
+    box.append(tile({ icon: dark ? "moon" : "sun", title: "Appearance", sub: "Light, dark, or follow the system",
+      end: h("div", { class: "seg" }, [["light", "Light"], ["dark", "Dark"], [null, "System"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": theme === v ? "true" : "false",
+        onclick: () => { store.set("theme", v); applyTheme(v); } }, l))) }));
+    box.append(tile({ icon: "display", title: "Stage mode", sub: "For the talk: larger type; ← and → step through the result (S)", onclick: () => setStage(true) }));
+    const helpOn = document.documentElement.classList.contains("show-help");
+    const sw = h("input", { type: "checkbox", class: "switch", checked: helpOn, "aria-label": "Show the help text", onchange: toggleHelp, onclick: (e) => e.stopPropagation() });
+    box.append(tile({ icon: "info", title: "Help text", sub: "Explain each chart and table (?)", end: sw, onclick: () => { sw.checked = !sw.checked; toggleHelp(); } }));
+    box.append(tile({ icon: "search", title: "Go to anything", sub: "Search cards, benches, models and tasks (⌘K)", onclick: openPalette }));
+    if (!STATIC) box.append(tile({ icon: "layers", title: "Import run files", sub: "This app's run files, or bench-*.json from the Local AI Workbench", onclick: () => $("#import-file").click() }));
+    box.append(tile({ icon: "grid", title: "Print the result", sub: "Every tab of the open result, on paper or as a PDF", onclick: () => print() }));
+    box.append(tile({ icon: "info", title: "About", sub: STATIC
+      ? `Standalone report · generated ${STATIC.generated ? new Date(STATIC.generated).toLocaleString() : ""} · ${STATIC.runs.length} runs. Nothing is sent anywhere.`
+      : `Runs are saved in ${(state.info && state.info.results_dir) || "results/"}. Everything runs on this machine.` }));
+  }
+
+  // ---------------------------------------------------------------- app-wide
+  async function refreshMeta() { await loadRunsMeta(); if (top() === "runs") renderRuns(); }
   async function refreshAll() {
     await loadRunsMeta();
     await ensureLoaded();
     MODEL = null;
-    if (state.view === "results") renderDashboard();
-    if (state.view === "history") renderRuns();
+    if (["result", "runs", "home", "custom", "models"].includes(top())) renderCard(top());
   }
-
   function applyTheme(mode) {
     const root = document.documentElement;
     if (mode) root.dataset.theme = mode; else delete root.dataset.theme;
     const dark = mode ? mode === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.themeResolved = dark ? "dark" : "light";
-    const btn = $("#theme-toggle");
-    btn.innerHTML = "";
-    btn.append(icon(dark ? "sun" : "moon"));
-    if (MODEL && state.view === "results") renderDashboard();
-  }
-  function toggleTheme() {
-    const next = document.documentElement.dataset.themeResolved === "dark" ? "light" : "dark";
-    store.set("theme", next); applyTheme(next);
+    if (MODEL && top() === "result") renderDashboard();
+    if (top() === "more") renderMore();
   }
   function toggleHelp() {
     const on = !document.documentElement.classList.contains("show-help");
     document.documentElement.classList.toggle("show-help", on);
-    $("#help-btn").setAttribute("aria-pressed", String(on));
     store.set("help", on);
-  }
-  function toggleSidebar() {
-    const root = document.documentElement;
-    if (matchMedia("(max-width: 760px)").matches) root.classList.toggle("side-open");
-    else { root.classList.toggle("side-hidden"); store.set("sideHidden", root.classList.contains("side-hidden")); }
   }
   function toast(msg) {
     const t = h("div", { class: "toast", role: "status" }, msg);
@@ -2849,53 +3310,62 @@
     setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 350); }, 4500);
   }
 
-  // ---- Stage mode: larger type, calmer glass, ←/→ through the demo order
+  // ---- Stage mode: the result card fills the screen; ←/→ through the demo order
   function setStage(on) {
     state.stage = !!on;
     document.documentElement.classList.toggle("stage", state.stage);
     $("#stage-btn").setAttribute("aria-pressed", String(state.stage));
-    if (state.stage && state.view === "results" && !STAGE_ORDER.includes(state.screen)) go("results/" + STAGE_ORDER[0]);
-    else if (state.view === "results") renderDashboard();
+    if (state.stage) {
+      if (top() !== "result") openCard("result");
+      if (!STAGE_ORDER.includes(state.screen)) setScreen(STAGE_ORDER[0]); else renderDashboard();
+      toast("Stage mode: ← and → step through the result, Esc leaves.");
+    } else if (top() === "result") renderDashboard();
     renderStageHud();
-    if (state.stage) toast("Stage mode: ← and → step through the demo, Esc leaves.");
   }
   function stageStep(d) {
     const i = STAGE_ORDER.indexOf(state.screen);
     const j = i < 0 ? 0 : Math.max(0, Math.min(STAGE_ORDER.length - 1, i + d));
-    if (STAGE_ORDER[j] !== state.screen) go("results/" + STAGE_ORDER[j]);
+    if (STAGE_ORDER[j] !== state.screen) setScreen(STAGE_ORDER[j]);
   }
   function renderStageHud() {
     const hud = $("#stage-hud");
-    hud.hidden = !state.stage || state.view !== "results";
+    hud.hidden = !state.stage || top() !== "result";
     if (hud.hidden) return;
     hud.innerHTML = "";
     const i = STAGE_ORDER.indexOf(state.screen);
-    hud.append(h("button", { type: "button", "aria-label": "Previous screen", disabled: i <= 0, onclick: () => stageStep(-1) }, "←"),
-      ...STAGE_ORDER.map((id) => h("button", { type: "button", class: id === state.screen ? "on" : "", onclick: () => go("results/" + id) }, SCREENS.find((s) => s.id === id).label)),
-      h("button", { type: "button", "aria-label": "Next screen", disabled: i >= STAGE_ORDER.length - 1, onclick: () => stageStep(1) }, "→"),
+    hud.append(h("button", { type: "button", "aria-label": "Previous", disabled: i <= 0, onclick: () => stageStep(-1) }, "←"),
+      ...STAGE_ORDER.map((id) => h("button", { type: "button", class: id === state.screen ? "on" : "", onclick: () => setScreen(id) }, SCREENS.find((s) => s.id === id).label)),
+      h("button", { type: "button", "aria-label": "Next", disabled: i >= STAGE_ORDER.length - 1, onclick: () => stageStep(1) }, "→"),
       h("span", { class: "hud-hint" }, "Esc to leave"));
   }
 
-  // ---- ⌘K: go to any screen, task set, model or task, or run an action
+  // ---- ⌘K: go to any card, bench, model or task, or run an action
   function paletteItems() {
     const it = [];
-    for (const s of SCREENS) it.push({ label: `${s.label}: ${s.title}`, kind: "Results", icon: s.icon, run: () => go("results/" + s.id) });
+    const add = (label, kind, ic, run) => it.push({ label, kind, icon: ic, run });
+    add("Home", "Card", "home", () => setStack(["home"]));
     if (!STATIC) {
-      it.push({ label: "New run", kind: "Runs", icon: "play", run: () => go("run") });
-      for (const p of infoProfiles()) it.push({ label: p.name || p.id, kind: `Task set · ${p.tasks} tasks`, icon: "list", run: () => go("tasks/" + p.id) });
-      if (lib.data && lib.data.writable) it.push({ label: "Add tasks to " + profileLabel(lib.profile), kind: "Action", icon: "plus", run: () => { go("tasks/" + lib.profile); openAddTasks(1); } });
-      if (state.info && state.info.profiles_enabled) it.push({ label: "New task set…", kind: "Action", icon: "plus", run: () => openNewProfile() });
+      add("Benches", "Card", "list", () => setStack(["home", "benches"]));
+      add("Create new bench", "Card", "plus", () => setStack(["home", "benches", "newbench"]));
+      for (const p of infoProfiles()) add(p.name || p.id, `Bench · ${p.tasks} tasks`, "list", () => { setLibProfile(p.id); setStack(["home", "benches", "bench"]); });
+      add("Run a bench", "Card", "play", () => setStack(["home", "run"]));
+      if (state.active || state.lastFinished) add("Running", "Card", "play", () => setStack(["home", "running"]));
     }
-    it.push({ label: "History", kind: "Runs", icon: "clock", run: () => go("history") });
+    add("Your runs", "Card", "clock", () => setStack(["home", "runs"]));
+    add("Custom view", "Card", "layers", () => setStack(["home", "runs", "custom"]));
+    for (const s of SCREENS) add(`${s.label}: ${s.title}`, "Result", s.icon, () => { if (top() === "result") setScreen(s.id); else { state.screen = s.id; openCard("result"); } });
+    add("More", "Card", "more", () => setStack(["home", "more"]));
     const dark = document.documentElement.dataset.themeResolved === "dark";
-    it.push({ label: state.stage ? "Leave Stage mode" : "Stage mode", kind: "Action · S", icon: "display", run: () => setStage(!state.stage) });
-    it.push({ label: `Switch to the ${dark ? "light" : "dark"} theme`, kind: "Action", icon: dark ? "sun" : "moon", run: toggleTheme });
-    it.push({ label: (document.documentElement.classList.contains("show-help") ? "Hide" : "Show") + " the help text", kind: "Action · ?", icon: "info", run: toggleHelp });
-    it.push({ label: "Print every results screen", kind: "Action", icon: "grid", run: () => print() });
+    add(state.stage ? "Leave Stage mode" : "Stage mode", "Action · S", "display", () => setStage(!state.stage));
+    add(`Switch to the ${dark ? "light" : "dark"} theme`, "Action", dark ? "sun" : "moon", () => { const v = dark ? "light" : "dark"; store.set("theme", v); applyTheme(v); });
+    add((document.documentElement.classList.contains("show-help") ? "Hide" : "Show") + " the help text", "Action · ?", "info", toggleHelp);
+    add("Print the result", "Action", "grid", () => print());
     if (MODEL && MODEL.results.length) {
-      for (const c of CONFIGS) it.push({ label: (state.compare.includes(c.key) ? "Stop comparing " : "Compare ") + cfgLabel(c, true), kind: pct(c.stats.acc), icon: "bars",
-        run: () => { if (state.view !== "results" || !(SCREENS.find((s) => s.id === state.screen) || {}).compare) go("results/ranking"); toggleCompare(c.key); } });
-      for (const id of MODEL.tasks.keys()) it.push({ label: "Answers to " + id, kind: "Task", icon: "grid", run: () => { go("results/answers"); openQuickLook(id); } });
+      for (const c of CONFIGS) add((state.compare.includes(c.key) ? "Stop comparing " : "Compare ") + cfgLabel(c, true), pct(c.stats.acc), "bars", () => toggleCompare(c.key));
+      for (const id of MODEL.tasks.keys()) add("Answers to " + id, "Task", "grid", () => {
+        if (top() === "result") setScreen("answers"); else { state.screen = "answers"; openCard("result"); }
+        openQuickLook(id);
+      });
     }
     return it;
   }
@@ -2904,7 +3374,7 @@
     if (dlg.open) { dlg.close(); return; }
     closePop();
     dlg.innerHTML = "";
-    const input = h("input", { type: "text", class: "pal-input", placeholder: "Go to a screen, task set, model or task…", "aria-label": "Search", spellcheck: "false", autocomplete: "off" });
+    const input = h("input", { type: "text", class: "pal-input", placeholder: "Go to a card, bench, model or task…", "aria-label": "Search", spellcheck: "false", autocomplete: "off" });
     const list = h("div", { class: "pal-list", role: "listbox" });
     const items = paletteItems();
     let sel = 0, shown = [];
@@ -2940,27 +3410,24 @@
     const dialogOpen = !!document.querySelector("dialog[open]");
     const mod = e.metaKey || e.ctrlKey;
     if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); return; }
-    if (mod && e.key === "Enter" && state.view === "run" && !state.active && !$("#run-setup").hidden && !dialogOpen) {
-      e.preventDefault(); $("#run-form").requestSubmit(); return;
-    }
+    if (mod && e.key === "Enter" && top() === "run" && !dialogOpen) { e.preventDefault(); $("#run-form").requestSubmit(); return; }
     if (e.key === "Escape") {
       if (POP.el) { closePop(); e.preventDefault(); return; }
-      if (!dialogOpen && state.stage) setStage(false);
+      if (dialogOpen || typing) return;
+      if (state.stage) setStage(false); else back();
       return;
     }
     if (typing || dialogOpen || mod || e.altKey) return;
     if (e.key === "s" || e.key === "S") { e.preventDefault(); setStage(!state.stage); }
-    else if (e.key === "?") { e.preventDefault(); toggleHelp(); }
-    else if (state.stage && state.view === "results" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
-      e.preventDefault(); stageStep(e.key === "ArrowRight" ? 1 : -1);
-    }
+    else if (e.key === "?") { e.preventDefault(); toggleHelp(); if (top() === "more") renderMore(); }
+    else if (state.stage && top() === "result" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); stageStep(e.key === "ArrowRight" ? 1 : -1); }
   }
 
-  // ---- drag a task file onto a task set to add its tasks
+  // ---- drag a task file onto a bench (or a level) to add its tasks
   function wireDrop() {
     const overlay = $("#drop-overlay");
     const files = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
-    const can = () => !STATIC && state.view === "tasks" && lib.data && lib.data.writable;
+    const can = () => !STATIC && (top() === "bench" || top() === "level") && lib.data && lib.data.writable;
     let depth = 0;
     addEventListener("dragenter", (e) => { if (!files(e) || !can()) return; depth++; overlay.hidden = false; });
     addEventListener("dragleave", (e) => { if (!files(e)) return; depth = Math.max(0, depth - 1); if (!depth) overlay.hidden = true; });
@@ -2970,58 +3437,67 @@
       e.preventDefault();
       depth = 0; overlay.hidden = true;
       const f = e.dataTransfer.files[0];
-      if (f) openAddTasks(4, await f.text());
+      if (f) openAddTasks(4, await f.text(), top() === "level" ? { level: state.level } : {});
     });
   }
 
   async function boot() {
     for (const el of $$("[data-icon]")) el.prepend(icon(el.dataset.icon));
+    for (const el of $$(".cv")) el.tabIndex = -1;
     applyTheme(store.get("theme", null));
-    $("#theme-toggle").onclick = toggleTheme;
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(store.get("theme", null)));
-    if (store.get("help", false)) { document.documentElement.classList.add("show-help"); $("#help-btn").setAttribute("aria-pressed", "true"); }
-    if (store.get("sideHidden", false)) document.documentElement.classList.add("side-hidden");
-    $("#help-btn").onclick = toggleHelp;
-    $("#palette-btn").onclick = openPalette;
+    if (store.get("help", false)) document.documentElement.classList.add("show-help");
+    for (const b of $$("[data-back]")) b.onclick = back;
+    for (const b of $$("#dock [data-tab]")) b.onclick = () => setStack(b.dataset.tab === "home" ? ["home"] : ["home", b.dataset.tab]);
+    $("#dock-main").onclick = () => {
+      const m = $("#dock-main").dataset.mode;
+      if (m === "start") $("#run-form").requestSubmit();
+      else if (m === "create") $("#nb-form").requestSubmit();
+      else if (m === "running") setStack(["home", "running"]);
+      else setStack(["home", "run"]);
+    };
     $("#stage-btn").onclick = () => setStage(!state.stage);
-    $("#side-toggle").onclick = toggleSidebar;
-    $("#scope-btn").onclick = (e) => openPop($("#scope-pop"), e.currentTarget, renderScopePop, "scope");
     $("#filters-btn").onclick = (e) => openPop($("#filter-pop"), e.currentTarget, null, "filters");
     $("#cols-btn").onclick = (e) => openPop($("#menu-pop"), e.currentTarget, renderColsMenu, "cols");
     $("#pareto-toggle").onclick = () => {
-      const table = $("#pareto-box").hidden = !$("#pareto-box").hidden;
+      const table = ($("#pareto-box").hidden = !$("#pareto-box").hidden);
       $("#pareto-table").hidden = !table;
       $("#pareto-toggle").textContent = table ? "Show as chart" : "Show as table";
     };
+    $("#models-next").onclick = () => openCard("result");
+    $("#lv-add").onclick = () => openTaskEditor(null, false, { level: state.level });
+    $("#lv-import").onclick = () => openAddTasks(3, "", { level: state.level });
+    $("#lv-draft").onclick = () => openAddTasks(1, "", { level: state.level });
+    $("#lv-next").onclick = () => {
+      const levels = libLevels(), next = levels[levels.indexOf(state.level) + 1];
+      if (next != null) { state.level = next; renderLevel(); $('.cv[data-card="level"] .cv-body').scrollTop = 0; try { history.replaceState(null, "", "#" + routeOf("level")); } catch (e) { /* file URL */ } }
+    };
+    $("#lv-done").onclick = () => { toast(`${profileLabel(lib.profile)}: ${lib.data ? lib.data.tasks.length : 0} tasks.`); setStack(["home", "benches"]); };
+    $("#runs-menu").onclick = (e) => openMenu(e.currentTarget, [
+      STATIC ? null : ["Import run files…", () => $("#import-file").click()],
+      STATIC ? null : ["Download a report of the ticked runs", () => {
+        const ids = [...state.selectedRuns];
+        if (!ids.length) { alert("Tick at least one run in Custom view, or open one."); return; }
+        location.href = "/api/report?ids=" + ids.join(",");
+      }],
+      ["Print the open result", () => print()],
+    ], "runs");
     const ql = $("#quicklook");
     ql.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); quickLookStep(e.key === "ArrowDown" ? 1 : -1); }
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && state.matrixSel) { e.preventDefault(); quickLookStep(e.key === "ArrowDown" ? 1 : -1); }
     });
     ql.addEventListener("close", () => { state.matrixSel = null; for (const td of $$(".matrix td.sel")) td.classList.remove("sel"); });
     for (const dlg of [ql, $("#palette")]) dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); // click outside closes
     document.addEventListener("keydown", onKey);
-    // sidebar links navigate directly: a link to the hash already in the address bar fires no hashchange
-    $("#sidebar").addEventListener("click", (e) => {
-      const a = e.target.closest("a.side-item");
-      if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // modified clicks open a new tab as usual
-      e.preventDefault();
-      go(a.dataset.route || (a.getAttribute("href") || "").slice(1));
-    });
-    addEventListener("hashchange", () => { if (location.hash.slice(1) !== currentRoute()) go(location.hash.slice(1)); });
-    // print every results screen: draw them all first, so no chart is 0 × 0
+    addEventListener("hashchange", () => { if (location.hash.slice(1) !== routeOf(top())) go(location.hash.slice(1)); });
+    // print every result tab: draw them all first, so no chart is 0 × 0
     addEventListener("beforeprint", () => { document.documentElement.classList.add("print-all"); if (MODEL) { chartDefaults(); renderScreen(); } });
-    addEventListener("afterprint", () => { document.documentElement.classList.remove("print-all"); if (state.view === "results") renderDashboard(); });
+    addEventListener("afterprint", () => { document.documentElement.classList.remove("print-all"); if (top() === "result") renderDashboard(); });
 
     if (STATIC) {
-      $("#side-group-sets").hidden = true;
-      $$('#side-group-runs [data-route="run"]').forEach((t) => (t.hidden = true));
-      $("#open-btn").textContent = "Open in results";
+      $('#dock [data-tab="benches"]').hidden = true;
       applyCategories(STATIC.categories);
       if (STATIC.profiles) Object.assign(PROFILE_NAME, STATIC.profiles);
-      const gen = STATIC.generated ? new Date(STATIC.generated).toLocaleString() : "";
-      const note = $("#static-note");
-      note.hidden = false;
-      note.textContent = `Standalone report · generated ${gen} by llm-bench · ${STATIC.runs.length} run${STATIC.runs.length === 1 ? "" : "s"}. All charts are interactive; nothing is sent anywhere.`;
     } else {
       try { state.info = await api("/api/info"); } catch (e) { /* server not reachable */ }
       if (state.info) applyInfo();
@@ -3032,8 +3508,6 @@
         state.feed = (a.results || []).slice(-200);
         resetLanes();
         for (const r of a.results || []) addToLanes(r);
-        state.showLive = true;
-        renderProgress();
       }
       // run form wiring
       for (const b of $$("#where-seg button")) b.onclick = () => selectKind(b.dataset.kind);
@@ -3061,8 +3535,6 @@
       };
       $("#run-form").addEventListener("input", updateEstimate);
       $("#run-form").addEventListener("submit", startRun);
-      renderRunProfiles();
-      renderLevelChips();
       $("#import-file").onchange = async (e) => {
         const files = [...e.target.files];
         let ok = 0;
@@ -3075,25 +3547,19 @@
         e.target.value = "";
         if (ok) { selectionChanged(); await refreshAll(); toast(`Imported ${ok} run${ok === 1 ? "" : "s"}.`); }
       };
-      $("#report-btn").onclick = () => {
-        const ids = [...state.selectedRuns];
-        if (!ids.length) { alert("Tick at least one run."); return; }
-        location.href = "/api/report?ids=" + ids.join(",");
-      };
       wireLibrary();
+      wireNewBench();
       wireDrop();
-      renderSideSets();
       connectEvents();
     }
-    $("#open-btn").onclick = async () => { selectionChanged(); await ensureLoaded(); MODEL = null; go("results/" + state.screen); };
 
     await loadRunsMeta();
     await ensureLoaded();
-    go((location.hash || "").slice(1) || "results/" + state.screen);
+    go((location.hash || "").slice(1) || "home");
   }
 
   // test hook for automated checks
-  window.__bench = { state, buildModel: () => buildModel(), stats, configsOf, go, simulate: handleEvent };
+  window.__bench = { state, buildModel: () => buildModel(), stats, configsOf, go, openCard, setStack, back, top, simulate: handleEvent };
   boot().catch((e) => {
     console.error(e);
     const empty = $("#dash-empty");

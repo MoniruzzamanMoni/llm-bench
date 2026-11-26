@@ -10,359 +10,131 @@
 <body>
 <div class="backdrop" aria-hidden="true"></div>
 
-<!-- ============ SIDEBAR ============ -->
-<aside class="sidebar glass-thick" id="sidebar" aria-label="Navigation">
-  <div class="side-brand"><span class="brand-mark" aria-hidden="true"></span><span class="side-label">llm-bench</span></div>
-  <nav class="side-nav" id="side-nav">
-    <div class="side-group" id="side-group-sets">
-      <div class="side-head">Task sets</div>
-      <div id="side-sets"></div>
-      <button type="button" class="side-item side-add" id="side-newset" data-icon="plus"><span class="side-label">New task set</span></button>
+<!-- One card per job. Cards stack: the card underneath peeks out above the one on top. -->
+<main class="deck" id="deck">
+
+  <!-- ============ HOME ============ -->
+  <section class="cv" data-card="home" aria-label="Home" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><span class="cv-crumb" id="home-date"></span></div><div class="cv-top" id="home-status"></div></div>
+      <h1 class="cv-title">Your benches, in focus.</h1>
+    </header>
+    <div class="cv-body">
+      <div class="strip" id="home-strip" role="group" aria-label="This week"></div>
+      <div class="tiles" id="home-tiles"></div>
     </div>
-    <div class="side-group" id="side-group-runs">
-      <div class="side-head">Runs</div>
-      <a class="side-item" href="#run" data-route="run" data-icon="play"><span class="side-label">New run</span></a>
-      <a class="side-item side-live" href="#run" id="live-pill" hidden><span class="live-dot" aria-hidden="true"></span><span class="side-label" id="live-text">Running</span></a>
-      <a class="side-item" href="#history" data-route="history" data-icon="clock"><span class="side-label">History</span></a>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ BENCHES ============ -->
+  <section class="cv" data-card="benches" aria-label="Benches" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="benches-crumb">BENCHES</span></div></div>
+      <h1 class="cv-title">Your benches.</h1>
+    </header>
+    <div class="cv-body"><div class="tiles" id="benches-list"></div></div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ NEW BENCH ============ -->
+  <section class="cv" data-card="newbench" aria-label="New bench" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb">NEW BENCH</span></div></div>
+      <h1 class="cv-title">Give it a name and a shape.</h1>
+    </header>
+    <div class="cv-body">
+      <form id="nb-form" class="tiles" autocomplete="off">
+        <div class="tile tile-form">
+          <label class="field"><span>Name</span><input type="text" id="nb-name" placeholder="e.g. Inbox"></label>
+          <label class="field"><span>What should the models be good at?</span>
+            <textarea id="nb-desc" rows="2" placeholder="e.g. Read a work email and say what it asks for, and by when. An AI assistant uses this as its brief."></textarea></label>
+        </div>
+        <div class="tile tile-form">
+          <div class="count-row">
+            <div><div class="t-title">Levels</div><div class="t-sub">from easy to hard, up to 20</div></div>
+            <div class="counter"><button type="button" class="round" data-count="levels" data-d="-1" aria-label="Fewer levels">−</button><output id="nb-levels">5</output><button type="button" class="round" data-count="levels" data-d="1" aria-label="More levels">+</button></div>
+          </div>
+          <div class="count-row">
+            <div><div class="t-title">Categories</div><div class="t-sub">the kinds of task, named below</div></div>
+            <div class="counter"><button type="button" class="round" data-count="cats" data-d="-1" aria-label="Fewer categories">−</button><output id="nb-cats">3</output><button type="button" class="round" data-count="cats" data-d="1" aria-label="More categories">+</button></div>
+          </div>
+          <div class="cat-names" id="nb-catnames"></div>
+        </div>
+        <details class="tile tile-more">
+          <summary>More: id, system prompt, start from…</summary>
+          <div class="fold-body">
+            <label class="field"><span>Id <span class="muted">(folder name)</span></span><input type="text" id="nb-id" spellcheck="false" placeholder="made from the name"></label>
+            <label class="field"><span>System prompt <span class="muted">(optional)</span></span><textarea id="nb-sys" rows="2" placeholder="Sent as the system message with every task, as in production."></textarea></label>
+            <div class="field" role="group" aria-label="Start from"><span>Start from</span>
+              <div class="radio-list" id="nb-start">
+                <label class="check"><input type="radio" name="nb-start" value="shape" checked> The levels and categories above</label>
+                <label class="check"><input type="radio" name="nb-start" value="standard"> The levels above, with the 10 standard categories</label>
+                <label class="check"><input type="radio" name="nb-start" value="copy"> A copy of <select id="nb-from" aria-label="Bench to copy"></select></label>
+                <label class="check"><input type="radio" name="nb-start" value="import"> A task file or an AI reply</label>
+              </div>
+              <textarea id="nb-bundle" class="mono" rows="6" spellcheck="false" hidden placeholder="Paste an exported task file or an AI reply with a ```json block"></textarea>
+            </div>
+          </div>
+        </details>
+        <div class="form-error" id="nb-error" role="alert"></div>
+        <div class="cv-actions"><button type="submit" class="primary" id="nb-create">Create bench →</button></div>
+      </form>
     </div>
-    <div class="side-group" id="side-group-results">
-      <div class="side-head">Results</div>
-      <a class="side-item" href="#results/pick" data-route="results/pick" data-icon="star"><span class="side-label">Pick</span></a>
-      <a class="side-item" href="#results/ranking" data-route="results/ranking" data-icon="bars"><span class="side-label">Ranking</span></a>
-      <a class="side-item" href="#results/strengths" data-route="results/strengths" data-icon="radar"><span class="side-label">Strengths</span></a>
-      <a class="side-item" href="#results/breakdown" data-route="results/breakdown" data-icon="trend"><span class="side-label">Breakdown</span></a>
-      <a class="side-item" href="#results/speed" data-route="results/speed" data-icon="gauge"><span class="side-label">Speed</span></a>
-      <a class="side-item" href="#results/levers" data-route="results/levers" data-icon="sliders"><span class="side-label">Levers</span></a>
-      <a class="side-item" href="#results/answers" data-route="results/answers" data-icon="grid"><span class="side-label">Answers</span></a>
-    </div>
-  </nav>
-  <div class="side-foot small" id="static-note" hidden></div>
-</aside>
+    <footer class="cv-foot"></footer>
+  </section>
 
-<div class="main" id="main">
-  <!-- ============ TOOLBAR ============ -->
-  <header class="toolbar glass" id="toolbar">
-    <button type="button" class="tb-btn" id="side-toggle" data-icon="sidebar" aria-label="Show or hide the sidebar" title="Sidebar"></button>
-    <div class="tb-title" id="tb-title">Results</div>
-    <div class="tb-tools" id="tb-results">
-      <button type="button" class="tb-pill" id="scope-btn" aria-haspopup="true" aria-expanded="false" title="Task set and runs shown"></button>
-      <button type="button" class="tb-pill" id="filters-btn" data-icon="filter" aria-haspopup="true" aria-expanded="false" title="Filters">Filters <span class="badge" id="filters-count" hidden></span></button>
-    </div>
-    <div class="tb-right">
-      <button type="button" class="tb-btn" id="help-btn" data-icon="info" aria-pressed="false" title="Show the help text on each screen (?)" aria-label="Help"></button>
-      <button type="button" class="tb-btn" id="palette-btn" data-icon="search" title="Go to anything (⌘K)" aria-label="Search and commands"></button>
-      <button type="button" class="tb-btn" id="theme-toggle" title="Switch light / dark" aria-label="Switch light or dark theme"></button>
-      <button type="button" class="tb-pill stage-btn" id="stage-btn" data-icon="display" aria-pressed="false" title="Stage mode: larger, calmer, arrow keys step through the demo (S)">Stage</button>
-    </div>
-  </header>
-
-  <div class="subbar" id="subbar">
-    <div class="banner warn-note" id="dash-warn" hidden></div>
-    <div class="subbar-row" id="subbar-row">
-      <div class="compare-chips" id="compare-chips"></div>
-      <div class="filter-tokens" id="filter-tokens"></div>
-    </div>
-  </div>
-
-  <main class="content" id="content">
-    <!-- ============ RESULTS ============ -->
-    <section id="view-results" class="view">
-      <div id="dash-empty" class="welcome" hidden></div>
-      <div id="dash-body">
-
-        <section class="screen" data-screen="pick" id="screen-pick">
-          <header class="screen-head">
-            <h1>Which model should I use?</h1>
-            <p class="help">The smallest model that meets your limits on the selected task set and filters. Model size is the download size; the RAM it needs is higher once its context is loaded. Drag the limits to see the pick change.</p>
-          </header>
-          <div class="pick-layout" id="rec-card">
-            <div class="pick-main" id="rec-body"></div>
-            <aside class="card pick-limits" id="rec-limits" aria-label="Your limits"></aside>
-          </div>
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>The real trade-offs</h2>
-                <p class="help">The Pareto front: configurations that nothing else beats on size, speed and pass rate at once. The shaded box is your size and pass-rate limit; hollow dots are slower than your time limit.</p>
-              </div>
-              <button type="button" class="btn-quiet" id="pareto-toggle">Show as table</button>
-            </div>
-            <div class="chart-box" id="pareto-box"><canvas id="chart-pareto" aria-label="Scatter chart of pass rate against model size"></canvas></div>
-            <div class="table-wrap" id="pareto-table" hidden></div>
-            <div id="rec-notes"></div>
-          </div>
-          <div class="kpis" id="kpis"></div>
-        </section>
-
-        <section class="screen" data-screen="ranking" id="screen-ranking">
-          <header class="screen-head">
-            <h1>How do they rank?</h1>
-            <p class="help">One row per model · thinking · prompt, merged across the selected runs. Click a row to add it to the comparison (up to 6). Compare pass rates with care when the Levels column differs, or turn on “Common tasks only”. The light band on each bar is the 95% range of the pass rate (Wilson interval): with 10 answers it is wide (9/10 → 60–98%); with 100 it narrows (89/100 → 81–94%).</p>
-          </header>
-          <div class="card">
-            <div class="card-head">
-              <div class="lb-note" id="lb-note" hidden></div>
-              <button type="button" class="btn-quiet" id="cols-btn" aria-haspopup="true" aria-expanded="false">Columns</button>
-            </div>
-            <div class="table-wrap"><table class="grid" id="leaderboard"></table></div>
-          </div>
-        </section>
-
-        <section class="screen" data-screen="strengths" id="screen-strengths">
-          <header class="screen-head">
-            <h1>What is each one good at?</h1>
-            <p class="help">Every configuration against every task type. Stronger blue = higher pass rate. Hover for counts. The radar shows the compared configurations.</p>
-          </header>
-          <div class="card">
-            <h2>Category strength map</h2>
-            <div class="table-wrap" id="heat-cat"></div>
-          </div>
-          <div class="card">
-            <h2>Strengths by task type</h2>
-            <p class="help">Pass rate per category for the compared configurations.</p>
-            <div class="chart-box tall"><canvas id="chart-radar" aria-label="Radar chart of pass rate by category"></canvas></div>
-          </div>
-        </section>
-
-        <section class="screen" data-screen="breakdown" id="screen-breakdown">
-          <header class="screen-head">
-            <h1>Where does it break down?</h1>
-            <p class="help">The difficulty curve shows the pass rate per level for the compared configurations; gaps mean the level was not run. Below, one configuration by category and level, with its failure reasons.</p>
-          </header>
-          <div class="card">
-            <h2>Difficulty curve</h2>
-            <div class="chart-box"><canvas id="chart-levels" aria-label="Line chart of pass rate by level"></canvas></div>
-          </div>
-          <div class="row-2 wide-left">
-            <div class="card">
-              <div class="card-head">
-                <div><h2>Category × level</h2><p class="help">Where one configuration breaks down.</p></div>
-                <select id="focus-select" aria-label="Configuration to inspect"></select>
-              </div>
-              <div class="table-wrap" id="heat-catlevel"></div>
-            </div>
-            <div class="card">
-              <h2>Failure reasons</h2>
-              <p class="help">For the same configuration.</p>
-              <div id="fail-reasons"></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="screen" data-screen="speed" id="screen-speed">
-          <header class="screen-head">
-            <h1>What does accuracy cost in time?</h1>
-            <p class="help">Each dot is a configuration; up and left is better. Compared ones are coloured, the rest grey. The time axis is logarithmic. Click a dot to compare it.</p>
-          </header>
-          <div class="card">
-            <h2>Accuracy vs. time</h2>
-            <div class="chart-box tall"><canvas id="chart-scatter" aria-label="Scatter chart of accuracy against average time"></canvas></div>
-          </div>
-          <div class="card">
-            <h2>Generation speed</h2>
-            <p class="sub small">Tokens per second (reasoning tokens included). <span id="tps-note"></span></p>
-            <div class="chart-box tall" id="speed-box"><canvas id="chart-speed" aria-label="Bar chart of tokens per second"></canvas></div>
-          </div>
-        </section>
-
-        <section class="screen" data-screen="levers" id="screen-levers">
-          <header class="screen-head">
-            <h1>Do thinking and examples help?</h1>
-            <p class="help">Pass-rate change in percentage points, measured only on tasks both settings ran. Blue = better, red = worse. Time × = how many times slower (or faster, below 1).</p>
-          </header>
-          <div class="card"><div class="effects" id="effects"></div></div>
-        </section>
-
-        <section class="screen" data-screen="answers" id="screen-answers">
-          <header class="screen-head">
-            <h1>What did they actually answer?</h1>
-            <p class="help">Every task for every configuration, grouped by level. Click a cell, or a row in Responses, to read every answer to that task in Quick Look; ↑ and ↓ move to the neighbouring task.</p>
-          </header>
-          <div class="card">
-            <h2>Task matrix</h2>
-            <div class="table-wrap" id="task-matrix"></div>
-          </div>
-          <div class="card">
-            <div class="card-head">
-              <div><h2>Responses</h2><p class="help">Search and filter every answer.</p></div>
-              <div class="explorer-controls" id="explorer-controls"></div>
-            </div>
-            <div class="table-wrap"><table class="grid compact" id="explorer"></table></div>
-            <div class="more" id="explorer-more"></div>
-          </div>
-        </section>
-
-      </div>
-    </section>
-
-    <!-- ============ NEW RUN ============ -->
-    <section id="view-run" class="view" hidden>
-      <div id="run-setup">
-        <header class="screen-head">
-          <h1>New run</h1>
-          <p class="sub">Where, which models, which tasks, and how. Every answer is saved as it arrives.</p>
-        </header>
-        <form class="run-form" id="run-form" autocomplete="off">
-          <section class="card run-sec">
-            <div class="sec-num">1</div>
-            <div class="sec-body">
-              <div class="sec-head">
-                <h2>Where</h2>
-                <div class="seg" id="where-seg" role="group" aria-label="Local or cloud">
-                  <button type="button" data-kind="local" aria-pressed="true">This Mac</button>
-                  <button type="button" data-kind="cloud" aria-pressed="false">Cloud</button>
-                </div>
-                <select id="provider-select" aria-label="Provider"></select>
-                <span class="conn" id="conn-status"></span>
-              </div>
-              <p class="muted small" id="provider-note"></p>
-              <div id="remote-options" hidden>
-                <label class="field" id="url-field"><span>Server address</span>
-                  <input type="text" id="p-url" autocomplete="off" spellcheck="false" placeholder="http://localhost:1234/v1">
-                </label>
-                <label class="field" id="key-field"><span>API key <span class="muted" id="key-state"></span></span>
-                  <input type="password" id="p-key" autocomplete="off" placeholder="only needed if the key variable is not set">
-                </label>
-                <label class="check" id="free-field"><input type="checkbox" class="switch" id="or-free" checked> Free models only</label>
-              </div>
-            </div>
-          </section>
-
-          <section class="card run-sec">
-            <div class="sec-num">2</div>
-            <div class="sec-body">
-              <div class="sec-head">
-                <h2>Models <span class="muted" id="model-count"></span></h2>
-                <input type="search" id="model-search" placeholder="Filter models…" aria-label="Filter models">
-              </div>
-              <div class="model-grid" id="model-list"><div class="muted">Loading…</div></div>
-              <div class="add-model">
-                <input type="text" id="model-add" placeholder="Model ID not listed? Type it here, e.g. llama-3.1-8b-instant" spellcheck="false" aria-label="Model ID">
-                <button type="button" id="model-add-btn">Add</button>
-              </div>
-            </div>
-          </section>
-
-          <section class="card run-sec">
-            <div class="sec-num">3</div>
-            <div class="sec-body">
-              <div class="sec-head"><h2>Tasks <span class="muted" id="profile-count"></span></h2></div>
-              <div class="pick-grid" id="run-profiles"></div>
-              <div class="levels-row">
-                <span class="field-label">Levels</span>
-                <div class="presets">
-                  <button type="button" data-levels="all">All</button>
-                  <button type="button" data-levels="1-5">1–5</button>
-                  <button type="button" data-levels="6-10">6–10</button>
-                  <button type="button" data-levels="1">Just 1</button>
-                </div>
-                <div class="chips" id="level-chips"></div>
-              </div>
-            </div>
-          </section>
-
-          <section class="card run-sec">
-            <div class="sec-num">4</div>
-            <div class="sec-body">
-              <div class="sec-head"><h2>Settings</h2></div>
-              <div class="settings-row">
-                <div class="setting">
-                  <span class="field-label">Thinking</span>
-                  <div class="seg seg-multi" role="group" aria-label="Thinking">
-                    <label><input type="checkbox" name="mode" value="off" checked>Off</label>
-                    <label><input type="checkbox" name="mode" value="on">On</label>
-                    <label><input type="checkbox" name="mode" value="default">Model default</label>
-                  </div>
-                </div>
-                <div class="setting">
-                  <span class="field-label">Prompt</span>
-                  <div class="seg seg-multi" role="group" aria-label="Prompt">
-                    <label><input type="checkbox" name="variant" value="plain" checked>Plain</label>
-                    <label><input type="checkbox" name="variant" value="example">Worked example</label>
-                  </div>
-                </div>
-              </div>
-              <p class="muted small">Tick several thinking modes or prompts to compare them in one run.</p>
-              <details class="fold more-fold">
-                <summary>More: repetitions, temperature, tokens, timeout, name, pacing</summary>
-                <div class="fold-body">
-                  <div class="four-col">
-                    <label class="field">Runs per task<input type="number" id="f-runs" min="1" max="20" value="1"></label>
-                    <label class="field">Temperature<input type="number" id="f-temp" min="0" max="2" step="0.1" value="0"></label>
-                    <label class="field">Max tokens<input type="number" id="f-max" min="64" max="32768" step="64" value="2048"></label>
-                    <label class="field">Timeout (s)<input type="number" id="f-timeout" min="10" max="3600" value="300"></label>
-                  </div>
-                  <label class="field"><span>Name <span class="muted">(optional)</span></span><input type="text" id="f-name" placeholder="e.g. small models, levels 6–10"></label>
-                  <div class="two-col" id="pace-fields">
-                    <label class="field"><span>Seconds between requests</span><input type="number" id="p-interval" min="0.5" max="300" step="0.1" value="3.2"></label>
-                    <label class="field"><span>Retries when busy</span><input type="number" id="p-retries" min="0" max="10" value="3"></label>
-                  </div>
-                  <p class="muted small" id="pace-note">Rate-limited requests are retried with growing waits (busy free models: 15s, 30s, then 60s). Every retry is a request, which may count toward a daily limit.</p>
-                </div>
-              </details>
-            </div>
-          </section>
-
-          <div class="run-bar glass">
-            <div class="estimate" id="estimate"></div>
-            <span class="form-error" id="form-error" role="alert"></span>
-            <button type="submit" class="primary" id="start-btn">Start run <kbd>⌘↩</kbd></button>
-          </div>
-        </form>
-      </div>
-
-      <div class="live" id="progress-card" hidden>
-        <div id="progress-body"></div>
-      </div>
-    </section>
-
-    <!-- ============ HISTORY ============ -->
-    <section id="view-history" class="view" hidden>
-      <header class="screen-head head-row">
-        <div>
-          <h1>History</h1>
-          <p class="sub">Tick runs to analyse them together. Runs with the same model and settings are merged, so separate level runs combine into one curve.</p>
+  <!-- ============ LEVEL n ============ -->
+  <section class="cv" data-card="level" aria-label="Level" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="level-crumb"></span></div></div>
+      <h1 class="cv-title" id="level-title">Level 1.</h1>
+    </header>
+    <div class="cv-body">
+      <div class="strip" id="level-strip" role="group" aria-label="Levels"></div>
+      <div class="tiles" id="level-tiles"></div>
+      <div class="cv-actions spread">
+        <div class="actions">
+          <button type="button" id="lv-add">＋ Add a task</button>
+          <button type="button" id="lv-import">Import for this level</button>
+          <button type="button" id="lv-draft">Draft with AI</button>
         </div>
         <div class="actions">
-          <label class="btn-like">Import JSON<input type="file" id="import-file" accept=".json,application/json" multiple hidden></label>
-          <button id="report-btn" type="button">Download HTML report</button>
-          <button id="open-btn" type="button" class="primary">Open in results</button>
+          <button type="button" id="lv-next">Next level →</button>
+          <button type="button" class="primary" id="lv-done">Done</button>
         </div>
-      </header>
-      <div class="note small" id="runs-note"></div>
-      <div class="card flush"><div class="table-wrap"><table class="grid history" id="runs-table"></table></div></div>
-    </section>
+      </div>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
 
-    <!-- ============ TASK SET ============ -->
-    <section id="view-tasks" class="view" hidden>
-      <header class="screen-head head-row">
-        <div class="set-title">
-          <h1 id="lib-title">Task set</h1>
-          <p class="sub" id="lib-summary">Loading…</p>
-        </div>
-        <div class="actions">
-          <button type="button" id="lib-ai" class="primary" title="Draft tasks with an AI assistant, check them, and import them">Add tasks</button>
-          <button type="button" id="lib-run" title="Open New run with this task set ticked">Run these tasks →</button>
-          <div class="profile-bar" id="lib-profile-bar"></div>
-        </div>
-      </header>
+  <!-- ============ BENCH ============ -->
+  <section class="cv" data-card="bench" data-size="wide" aria-label="Bench" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="lib-summary">BENCH</span></div><div class="cv-top profile-bar" id="lib-profile-bar"></div></div>
+      <h1 class="cv-title" id="lib-title">Bench</h1>
+    </header>
+    <div class="cv-body">
       <div class="profile-desc" id="lib-profile-desc" hidden></div>
-      <div class="note small" id="lib-note" hidden></div>
+      <div class="note" id="lib-note" hidden></div>
+      <div class="strip" id="bench-strip" role="group" aria-label="Levels"></div>
+      <div class="actions">
+        <button type="button" id="lib-ai" class="primary" title="Draft tasks with an AI assistant, check them, and import them">Add tasks</button>
+        <button type="button" id="lib-run">Run this bench →</button>
+        <button type="button" id="lib-meta">Levels and categories</button>
+        <button type="button" id="lib-export">Export</button>
+      </div>
       <div class="tabs-row">
-        <div class="seg" id="lib-tabs" role="tablist" aria-label="Task set sections">
+        <div class="seg" id="lib-tabs" role="group" aria-label="Bench sections">
           <button type="button" data-tab="tasks" aria-pressed="true">Tasks <span class="muted" id="lib-count"></span></button>
           <button type="button" data-tab="coverage" aria-pressed="false">Coverage</button>
-          <button type="button" data-tab="meta" aria-pressed="false">Levels and categories</button>
         </div>
         <div class="actions">
-          <button type="button" id="lib-new">+ New task</button>
+          <button type="button" id="lib-new">＋ New task</button>
           <button type="button" id="lib-import" title="Import a task file or an AI reply">Import file…</button>
-          <button type="button" id="lib-export">Export JSON</button>
         </div>
       </div>
-
       <div class="lib-panel" data-panel="tasks">
-        <div class="card flush">
+        <div class="panel flush">
           <div class="explorer-controls pad" id="lib-filters">
             <input type="search" id="lib-q" placeholder="Search id, prompt, answer…" aria-label="Search tasks">
             <select id="lib-level" aria-label="Level"></select>
@@ -374,45 +146,315 @@
         </div>
       </div>
       <div class="lib-panel" data-panel="coverage" hidden>
-        <div class="card">
-          <h2>Coverage</h2>
+        <div class="panel">
           <p class="sub small">Tasks per category and level. Darker = more tasks; dashed = none. Click a cell, row or column to list those tasks.</p>
           <div class="table-wrap" id="lib-coverage"></div>
         </div>
       </div>
-      <div class="lib-panel" data-panel="meta" hidden>
-        <div class="row-2">
-          <div class="card">
-            <h2>Levels</h2>
-            <p class="sub small">Name and describe difficulty levels. Changes save when you leave a field. A level can be removed once it has no tasks.</p>
-            <div class="table-wrap" id="lib-levels"></div>
-          </div>
-          <div class="card">
-            <h2>Categories</h2>
-            <p class="sub small">Task types shown in the results. The id is stored in results, so it cannot change; the label and description can.</p>
-            <div class="table-wrap" id="lib-cats"></div>
-          </div>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ LEVELS AND CATEGORIES ============ -->
+  <section class="cv" data-card="meta" data-size="wide" aria-label="Levels and categories" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb">LEVELS AND CATEGORIES</span></div></div>
+      <h1 class="cv-title">Name the levels and categories.</h1>
+    </header>
+    <div class="cv-body">
+      <div class="row-2">
+        <div class="panel">
+          <h2>Levels</h2>
+          <p class="sub small">Changes save when you leave a field. A level can be removed once it has no tasks.</p>
+          <div class="table-wrap" id="lib-levels"></div>
+        </div>
+        <div class="panel">
+          <h2>Categories</h2>
+          <p class="sub small">The id is stored in results, so it cannot change; the label and description can.</p>
+          <div class="table-wrap" id="lib-cats"></div>
         </div>
       </div>
-    </section>
-  </main>
-</div>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ RUN SETUP ============ -->
+  <section class="cv" data-card="run" aria-label="Run setup" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="run-crumb">RUN</span></div><div class="cv-top"><span class="conn" id="conn-status"></span></div></div>
+      <h1 class="cv-title">Pick models and settings.</h1>
+    </header>
+    <div class="cv-body">
+      <form class="tiles" id="run-form" autocomplete="off">
+        <div class="strip strip-wrap">
+          <div class="chips" id="level-chips" role="group" aria-label="Levels"></div>
+          <div class="presets">
+            <button type="button" data-levels="all">All</button>
+            <button type="button" data-levels="1-5">1–5</button>
+            <button type="button" data-levels="6-10">6–10</button>
+            <button type="button" data-levels="1">Just 1</button>
+          </div>
+        </div>
+        <div class="tile tile-col">
+          <div class="tile-head"><span class="t-title">Models <span class="muted" id="model-count"></span></span>
+            <input type="search" id="model-search" placeholder="Filter models…" aria-label="Filter models"></div>
+          <div class="pick-grid" id="model-list"><div class="muted">Loading…</div></div>
+          <div class="add-model">
+            <input type="text" id="model-add" placeholder="Model ID not listed? Type it here" spellcheck="false" aria-label="Model ID">
+            <button type="button" id="model-add-btn">Add</button>
+          </div>
+        </div>
+        <div class="tile tile-col">
+          <div class="tile-head"><span class="t-title">Bench <span class="muted" id="profile-count"></span></span></div>
+          <div class="pick-grid" id="run-profiles"></div>
+        </div>
+        <div class="tile tile-col">
+          <div class="settings-row">
+            <div class="setting"><span class="field-label">Thinking</span>
+              <div class="seg seg-multi" role="group" aria-label="Thinking">
+                <label><input type="checkbox" name="mode" value="off" checked>Off</label>
+                <label><input type="checkbox" name="mode" value="on">On</label>
+                <label><input type="checkbox" name="mode" value="default">Model default</label>
+              </div>
+            </div>
+            <div class="setting"><span class="field-label">Prompt</span>
+              <div class="seg seg-multi" role="group" aria-label="Prompt">
+                <label><input type="checkbox" name="variant" value="plain" checked>Plain</label>
+                <label><input type="checkbox" name="variant" value="example">Worked example</label>
+              </div>
+            </div>
+          </div>
+          <p class="t-sub" style="margin:0">Tick several thinking modes or prompts to compare them in one run.</p>
+        </div>
+        <details class="tile tile-more">
+          <summary>Where: <span id="provider-summary">Ollama</span></summary>
+          <div class="fold-body">
+            <div class="actions">
+              <div class="seg" id="where-seg" role="group" aria-label="Local or cloud">
+                <button type="button" data-kind="local" aria-pressed="true">This Mac</button>
+                <button type="button" data-kind="cloud" aria-pressed="false">Cloud</button>
+              </div>
+              <select id="provider-select" aria-label="Provider"></select>
+            </div>
+            <p class="muted small" id="provider-note"></p>
+            <div id="remote-options" hidden>
+              <label class="field" id="url-field"><span>Server address</span>
+                <input type="text" id="p-url" autocomplete="off" spellcheck="false" placeholder="http://localhost:1234/v1"></label>
+              <label class="field" id="key-field"><span>API key <span class="muted" id="key-state"></span></span>
+                <input type="password" id="p-key" autocomplete="off" placeholder="only needed if the key variable is not set"></label>
+              <label class="check" id="free-field"><input type="checkbox" class="switch" id="or-free" checked> Free models only</label>
+            </div>
+          </div>
+        </details>
+        <details class="tile tile-more">
+          <summary>More settings: repetitions, temperature, tokens, timeout, name, pacing</summary>
+          <div class="fold-body">
+            <div class="four-col">
+              <label class="field">Runs per task<input type="number" id="f-runs" min="1" max="20" value="1"></label>
+              <label class="field">Temperature<input type="number" id="f-temp" min="0" max="2" step="0.1" value="0"></label>
+              <label class="field">Max tokens<input type="number" id="f-max" min="64" max="32768" step="64" value="2048"></label>
+              <label class="field">Timeout (s)<input type="number" id="f-timeout" min="10" max="3600" value="300"></label>
+            </div>
+            <label class="field"><span>Name <span class="muted">(optional)</span></span><input type="text" id="f-name" placeholder="e.g. Inbox v1"></label>
+            <div class="two-col" id="pace-fields">
+              <label class="field"><span>Seconds between requests</span><input type="number" id="p-interval" min="0.5" max="300" step="0.1" value="3.2"></label>
+              <label class="field"><span>Retries when busy</span><input type="number" id="p-retries" min="0" max="10" value="3"></label>
+            </div>
+            <p class="muted small" id="pace-note">Rate-limited requests are retried with growing waits (busy free models: 15s, 30s, then 60s). Every retry is a request, which may count toward a daily limit.</p>
+          </div>
+        </details>
+        <div class="run-summary"><div class="estimate" id="estimate"></div><span class="form-error" id="form-error" role="alert"></span></div>
+        <button type="submit" id="start-btn" hidden>Start run</button>
+      </form>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ RUNNING ============ -->
+  <section class="cv" data-card="running" aria-label="Running" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="running-crumb">RUNNING</span></div></div>
+      <h1 class="cv-title" id="running-title">No run in progress.</h1>
+    </header>
+    <div class="cv-body" id="progress-card"><div class="tiles" id="progress-body"></div></div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ RUNS ============ -->
+  <section class="cv" data-card="runs" aria-label="Runs" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="runs-crumb">RESULTS</span></div>
+        <div class="cv-top"><button type="button" class="icon-round" id="runs-menu" data-icon="more" aria-label="More actions for runs" aria-haspopup="true"></button></div></div>
+      <h1 class="cv-title">Your runs.</h1>
+    </header>
+    <div class="cv-body">
+      <div class="tiles" id="runs-list"></div>
+      <p class="muted small" id="runs-note"></p>
+      <input type="file" id="import-file" accept=".json,application/json" multiple hidden>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ CUSTOM VIEW ============ -->
+  <section class="cv" data-card="custom" aria-label="Custom view" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb">CUSTOM VIEW</span></div></div>
+      <h1 class="cv-title">Combine runs.</h1>
+    </header>
+    <div class="cv-body">
+      <div class="strip strip-wrap" id="custom-sets" role="group" aria-label="Bench"></div>
+      <div class="tiles" id="custom-runs"></div>
+      <div class="cv-actions spread"><span class="muted" id="custom-count"></span><button type="button" class="primary" id="custom-next">Next: choose models →</button></div>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ CHOOSE MODELS ============ -->
+  <section class="cv" data-card="models" aria-label="Choose models" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb">CHOOSE MODELS</span></div></div>
+      <h1 class="cv-title">Which models?</h1>
+    </header>
+    <div class="cv-body">
+      <p class="t-sub" style="margin:0">Tick to include a configuration. Star up to 6 to compare them in colour.</p>
+      <div class="tiles" id="models-list"></div>
+      <div class="cv-actions spread"><span class="muted" id="models-count"></span><button type="button" class="primary" id="models-next">Show result →</button></div>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ RESULT ============ -->
+  <section class="cv" data-card="result" data-size="wide" aria-label="Result" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="result-crumb">RESULT</span></div>
+        <div class="cv-top">
+          <button type="button" class="pill-btn" id="filters-btn" aria-haspopup="true" aria-expanded="false">View options <span class="badge" id="filters-count" hidden></span></button>
+          <button type="button" class="pill-btn" id="stage-btn" data-icon="display" aria-pressed="false" title="Stage mode: larger, calmer; ← and → step through the demo (S)">Stage</button>
+        </div></div>
+      <h1 class="cv-title" id="result-title">Result.</h1>
+      <div class="result-nav">
+        <div class="strip strip-tabs" id="result-tabs" role="tablist" aria-label="Result"></div>
+        <div class="seg" id="graph-tabs" role="group" aria-label="Graphs" hidden></div>
+      </div>
+      <div class="banner warn-note" id="dash-warn" hidden></div>
+      <div class="subbar-row"><div class="compare-chips" id="compare-chips"></div><div class="filter-tokens" id="filter-tokens"></div></div>
+    </header>
+    <div class="cv-body" id="result-body">
+      <div id="dash-empty" class="empty-state" hidden></div>
+      <div id="dash-body">
+
+        <section class="screen" data-screen="pick">
+          <p class="help">The smallest model that meets your limits on the selected bench and filters. Model size is the download size; the RAM it needs is higher once its context is loaded. Drag the limits to see the pick change.</p>
+          <div class="pick-layout" id="rec-card">
+            <div class="pick-main" id="rec-body"></div>
+            <aside class="panel pick-limits" id="rec-limits" aria-label="Your limits"></aside>
+          </div>
+          <div class="panel">
+            <div class="card-head">
+              <div><h2>The real trade-offs</h2>
+                <p class="help">The Pareto front: configurations that nothing else beats on size, speed and pass rate at once. The shaded box is your size and pass-rate limit; hollow dots are slower than your time limit.</p></div>
+              <button type="button" class="btn-quiet" id="pareto-toggle">Show as table</button>
+            </div>
+            <div class="chart-box" id="pareto-box"><canvas id="chart-pareto" aria-label="Scatter chart of pass rate against model size"></canvas></div>
+            <div class="table-wrap" id="pareto-table" hidden></div>
+            <div id="rec-notes"></div>
+          </div>
+          <div class="kpis" id="kpis"></div>
+        </section>
+
+        <section class="screen" data-screen="ranking">
+          <p class="help">One row per model · thinking · prompt, merged across the selected runs. Click a row to add it to the comparison (up to 6). The light band on each bar is the 95% range of the pass rate (Wilson interval): with 10 answers it is wide (9/10 → 60–98%); with 100 it narrows (89/100 → 81–94%).</p>
+          <div class="panel">
+            <div class="card-head">
+              <div class="lb-note" id="lb-note" hidden></div>
+              <button type="button" class="btn-quiet" id="cols-btn" aria-haspopup="true" aria-expanded="false">Columns</button>
+            </div>
+            <div class="table-wrap"><table class="grid" id="leaderboard"></table></div>
+          </div>
+        </section>
+
+        <section class="screen" data-screen="strengths">
+          <p class="help">Every configuration against every task type. Stronger blue = higher pass rate. Hover for counts. The radar shows the compared configurations.</p>
+          <div class="panel"><h2>Category strength map</h2><div class="table-wrap" id="heat-cat"></div></div>
+          <div class="panel"><h2>Strengths by task type</h2>
+            <div class="chart-box tall"><canvas id="chart-radar" aria-label="Radar chart of pass rate by category"></canvas></div></div>
+        </section>
+
+        <section class="screen" data-screen="breakdown">
+          <p class="help">Pass rate per level for the compared configurations; gaps mean the level was not run. Below, one configuration by category and level, with its failure reasons.</p>
+          <div class="panel"><h2>Difficulty curve</h2><div class="chart-box"><canvas id="chart-levels" aria-label="Line chart of pass rate by level"></canvas></div></div>
+          <div class="row-2 wide-left">
+            <div class="panel">
+              <div class="card-head"><h2>Category × level</h2><select id="focus-select" aria-label="Configuration to inspect"></select></div>
+              <div class="table-wrap" id="heat-catlevel"></div>
+            </div>
+            <div class="panel"><h2>Failure reasons</h2><div id="fail-reasons"></div></div>
+          </div>
+        </section>
+
+        <section class="screen" data-screen="speed">
+          <p class="help">Each dot is a configuration; up and left is better. Compared ones are coloured, the rest grey. The time axis is logarithmic. Click a dot to compare it.</p>
+          <div class="panel"><h2>Accuracy vs. time</h2><div class="chart-box tall"><canvas id="chart-scatter" aria-label="Scatter chart of accuracy against average time"></canvas></div></div>
+          <div class="panel"><h2>Generation speed</h2>
+            <p class="sub small">Tokens per second (reasoning tokens included). <span id="tps-note"></span></p>
+            <div class="chart-box tall" id="speed-box"><canvas id="chart-speed" aria-label="Bar chart of tokens per second"></canvas></div></div>
+        </section>
+
+        <section class="screen" data-screen="levers">
+          <p class="help">Pass-rate change in percentage points, measured only on tasks both settings ran. Blue = better, red = worse. Time × = how many times slower (or faster, below 1).</p>
+          <div class="panel"><div class="effects" id="effects"></div></div>
+        </section>
+
+        <section class="screen" data-screen="answers">
+          <p class="help">How each configuration did. Tap one for where it breaks down and its wrong answers; tap a cell in the matrix, or a response, for every answer to that task.</p>
+          <div class="tiles perf-list" id="perf-list"></div>
+          <div class="panel"><h2>Task matrix</h2><div class="table-wrap" id="task-matrix"></div></div>
+          <div class="panel">
+            <div class="card-head"><h2>Responses</h2><div class="explorer-controls" id="explorer-controls"></div></div>
+            <div class="table-wrap"><table class="grid compact" id="explorer"></table></div>
+            <div class="more" id="explorer-more"></div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ MORE ============ -->
+  <section class="cv" data-card="more" aria-label="More" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb">MORE</span></div></div>
+      <h1 class="cv-title">Settings and tools.</h1>
+    </header>
+    <div class="cv-body"><div class="tiles" id="more-list"></div></div>
+    <footer class="cv-foot"></footer>
+  </section>
+</main>
+
+<!-- the dock moves into whichever card is on top -->
+<nav class="dock" id="dock" aria-label="Main">
+  <button type="button" data-tab="home" data-icon="home"><span>Home</span></button>
+  <button type="button" data-tab="benches" data-icon="list"><span>Benches</span></button>
+  <button type="button" class="dock-main" id="dock-main"></button>
+  <button type="button" data-tab="runs" data-icon="grid"><span>Results</span></button>
+  <button type="button" data-tab="more" data-icon="more"><span>More</span></button>
+</nav>
 
 <!-- ============ OVERLAYS ============ -->
-<div class="popover glass-thick" id="filter-pop" hidden role="dialog" aria-label="Filters">
-  <div class="pop-title">Filters</div>
+<div class="popover" id="filter-pop" hidden role="dialog" aria-label="View options">
+  <div class="pop-title">View options</div>
   <div class="filters" id="filters"></div>
 </div>
-<div class="popover glass-thick" id="scope-pop" hidden role="dialog" aria-label="Task set and runs"></div>
-<div class="popover glass-thick" id="menu-pop" hidden role="dialog"></div>
+<div class="popover" id="menu-pop" hidden role="dialog"></div>
 
 <dialog id="lib-dialog" class="modal" aria-labelledby="lib-dialog-title"></dialog>
-<dialog id="quicklook" class="modal quicklook" aria-label="Quick Look"><div id="task-detail"></div></dialog>
+<dialog id="quicklook" class="modal quicklook" aria-label="Details"><div id="task-detail"></div></dialog>
 <dialog id="palette" class="palette" aria-label="Go to anything"></dialog>
 
-<div class="stage-hud glass-thick" id="stage-hud" hidden></div>
+<div class="stage-hud" id="stage-hud" hidden></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<div class="drop-overlay" id="drop-overlay" hidden><div class="drop-box glass-thick">Drop a task file to add its tasks</div></div>
+<div class="drop-overlay" id="drop-overlay" hidden><div class="drop-box">Drop a task file to add its tasks</div></div>
 <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
 <script src="chart.umd.min.js"></script>
