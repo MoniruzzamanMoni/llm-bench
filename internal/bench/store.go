@@ -57,9 +57,13 @@ type RunFile struct {
 	AppVersion string `json:"app_version,omitempty"`
 	// ModelInfo records the exact build of each model (local servers only).
 	ModelInfo map[string]provider.ModelInfo `json:"model_info,omitempty"`
-	// TaskSets fingerprints the tasks used per profile (see TaskSetHashes):
-	// runs with the same fingerprint ran exactly the same tasks.
-	TaskSets map[string]string `json:"task_sets,omitempty"`
+	// TaskSets fingerprints each profile's tasks (see TaskSetHashes). With
+	// TaskSetsScope "bench" it covers the whole bench (Profiles.Fingerprints):
+	// runs with the same fingerprint used the same version of the bench.
+	// Older runs (no scope) hashed only the levels they ran, so they compare
+	// only with runs of the same levels.
+	TaskSets      map[string]string `json:"task_sets,omitempty"`
+	TaskSetsScope string            `json:"task_sets_scope,omitempty"`
 	// SystemPrompts holds the system prompt used per profile (by API name);
 	// resuming sends the same one even if the profile changed since.
 	SystemPrompts map[string]string `json:"system_prompts,omitempty"`

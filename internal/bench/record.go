@@ -75,6 +75,9 @@ func TaskSetHashes(tasks []Task) map[string]string {
 func (f *RunFile) RecordEnvironment(ctx context.Context, p provider.Provider, taskSets map[string]string) {
 	f.AppVersion = AppVersion()
 	f.TaskSets = taskSets
+	if len(taskSets) > 0 {
+		f.TaskSetsScope = "bench"
+	}
 	d, ok := p.(provider.Describer)
 	if !ok {
 		return

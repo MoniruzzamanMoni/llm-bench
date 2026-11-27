@@ -372,7 +372,7 @@ func checkTask(t Task, cats map[string]bool) (warnings []string, err error) {
 		return nil, fmt.Errorf("task %q: the gold answer %q fails the task's own check (%s)", t.ID, t.Gold, why)
 	}
 	if t.Example == nil {
-		warnings = append(warnings, fmt.Sprintf("task %q has no worked example; runs with the \"example\" prompt will fail on it", t.ID))
+		warnings = append(warnings, fmt.Sprintf("task %q has no worked example; runs with the \"example\" prompt will skip it", t.ID))
 	} else if ok, _ := t.Check.Evaluate(t.Example.Answer); ok {
 		warnings = append(warnings, fmt.Sprintf("task %q: the example's answer also passes the real check, so the example gives the answer away", t.ID))
 	}

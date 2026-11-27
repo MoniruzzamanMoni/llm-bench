@@ -220,8 +220,13 @@
     const profiles = [...new Set(results.map((r) => r.profile))];
     // the same profile run with different task versions (edited between runs) is worth a warning
     const versions = {};
-    for (const run of runs) for (const [p, hash] of Object.entries(run.task_sets || {})) (versions[p] = versions[p] || new Set()).add(hash);
-    const changed = Object.entries(versions).filter(([, set]) => set.size > 1).map(([p]) => p);
+    // newer runs fingerprint the whole bench and compare with each other; older ones fingerprinted only the
+    // levels they ran, so they compare only with older runs of the same levels
+    for (const run of runs) {
+      const scope = run.task_sets_scope === "bench" ? "bench" : "levels " + ((run.settings && run.settings.levels) || []).join(",");
+      for (const [p, hash] of Object.entries(run.task_sets || {})) (versions[p + "|" + scope] = versions[p + "|" + scope] || new Set()).add(hash);
+    }
+    const changed = [...new Set(Object.entries(versions).filter(([, set]) => set.size > 1).map(([k]) => k.split("|")[0]))];
     const f = state.filters;
     if (f.profile !== "__all" && !profiles.includes(f.profile)) {
       // default: the task set of the newest run

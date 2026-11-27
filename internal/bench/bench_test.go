@@ -335,6 +335,9 @@ func TestExamplePromptSkipsTasksWithoutAnExample(t *testing.T) {
 		}
 	}
 	run := &RunFile{Settings: s, Total: 2, Results: got}
+	if m := run.Meta(); m.Errors != 0 || m.Resumable != 0 {
+		t.Errorf("the run shows %d errors and %d to resume, want none", m.Errors, m.Resumable)
+	}
 	pending, err := Pending(run, func(string, string) (Task, bool) { return task, true })
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("resuming would send %d requests (err %v), want none", len(pending), err)

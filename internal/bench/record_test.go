@@ -46,7 +46,7 @@ func TestRecordEnvironment(t *testing.T) {
 	f := &RunFile{Settings: Settings{Models: []string{"gemma4:e4b", "missing"}}}
 	d := &describer{info: map[string]provider.ModelInfo{"gemma4:e4b": {Digest: "dc35", Quantization: "Q4_K_M", SizeBytes: 6_600_000_000}}}
 	f.RecordEnvironment(context.Background(), d, TaskSetHashes([]Task{newTask("x", 1)}))
-	if f.AppVersion == "" || f.TaskSets["default"] == "" {
+	if f.AppVersion == "" || f.TaskSets["default"] == "" || f.TaskSetsScope != "bench" {
 		t.Errorf("record = %+v", f)
 	}
 	if len(f.ModelInfo) != 1 || f.ModelInfo["gemma4:e4b"].Quantization != "Q4_K_M" {
