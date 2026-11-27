@@ -34,19 +34,22 @@ func (c Check) EvaluateLenient(response string) bool {
 	case "contains", "numeric":
 		return false // already tolerant of surrounding text
 	}
-	cand, ok := lenientCandidate(response)
-	if !ok {
-		return false
+	for _, cand := range lenientCandidates(response) {
+		if pass, _ := c.Evaluate(cand); pass {
+			return true
+		}
 	}
-	pass, _ := c.Evaluate(cand)
-	return pass
+	return false
 }
 
-// lenientCandidate returns the one answer a reader would take from response.
-func lenientCandidate(response string) (string, bool) {
+// lenientCandidates returns the answer a reader would take from response:
+// the marked or only line, and, when it holds working such as
+// "17 + 26 = 43", also the part after the last "=". Both are tried, so an
+// expected answer that itself contains "=" (such as "x=5") still passes.
+func lenientCandidates(response string) []string {
 	s := strings.TrimSpace(markdownMarks.ReplaceAllString(response, ""))
 	if s == "" {
-		return "", false
+		return nil
 	}
 	if locs := answerMarker.FindAllStringIndex(s, -1); len(locs) > 0 {
 		s = s[locs[len(locs)-1][1]:] // after the last marker, to the end of its line
@@ -61,16 +64,22 @@ func lenientCandidate(response string) (string, bool) {
 			}
 		}
 		if len(lines) != 1 {
-			return "", false // several lines and no marker: ambiguous
+			return nil // several lines and no marker: ambiguous
 		}
 		s = lines[0]
 	}
 	s = strings.TrimSpace(trailingParen.ReplaceAllString(s, ""))
-	if i := strings.LastIndex(s, "="); i >= 0 && i < len(s)-1 {
-		s = s[i+1:] // "17 + 26 = 43" -> "43"
+	trim := func(x string) string { return strings.Trim(strings.TrimSpace(x), ".!\"'`*") }
+	var out []string
+	if c := trim(s); c != "" {
+		out = append(out, c)
 	}
-	s = strings.Trim(strings.TrimSpace(s), ".!\"'`*")
-	return s, s != ""
+	if i := strings.LastIndex(s, "="); i >= 0 && i < len(s)-1 {
+		if c := trim(s[i+1:]); c != "" {
+			out = append(out, c) // "17 + 26 = 43" -> "43"
+		}
+	}
+	return out
 }
 
 // singleJSONObject finds the only top-level {...} block in s.

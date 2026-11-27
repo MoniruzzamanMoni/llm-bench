@@ -16,6 +16,7 @@ func TestLenientScoring(t *testing.T) {
 		{"answer marker", eq, "The answer is 44.", true},
 		{"final answer after reasoning", eq, "26 + 18 is 44 because...\nwait, check again\nFinal answer: 44", true},
 		{"equation", Check{Type: "equals", Expected: "43"}, "17 + 26 = 43", true},
+		{"expected answer holds an equals sign", Check{Type: "equals", Expected: "x=5"}, "The answer is x=5", true},
 		{"bold inside a sentence", eq, "Answer: **44**", true},
 		{"trailing explanation in brackets", Check{Type: "equals", Expected: "maerts"}, "maerts (the word reversed)", true},
 		{"json in a sentence", js, `Sure! Here it is: {"x": 3, "y": -4} Let me know.`, true},

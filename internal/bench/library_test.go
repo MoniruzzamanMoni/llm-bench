@@ -284,3 +284,24 @@ func TestLibraryReadOnly(t *testing.T) {
 		t.Errorf("dry run on read-only library should work: %v", err)
 	}
 }
+
+// <, > and & in a check must be saved as written, not as < and so on.
+func TestSavedChecksKeepAngleBrackets(t *testing.T) {
+	lib, err := OpenLibrary(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := newTask("re", 1)
+	task.Check = Check{Type: "regex", Pattern: "^4$|^<4>$|^4 & 4$"}
+	task.Gold = "<4>"
+	if _, err := lib.PutTask("", task); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(lib.Dir(), LevelFile(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `^4$|^<4>$|^4 & 4$`) || strings.Contains(string(raw), "\\u00") {
+		t.Errorf("the saved pattern is escaped:\n%s", raw)
+	}
+}

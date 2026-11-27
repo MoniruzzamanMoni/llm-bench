@@ -14,8 +14,9 @@ go build -o llm-bench ./cmd/llm-bench      # Go 1.22+, no go mod download needed
 ./llm-bench                                # dashboard on http://127.0.0.1:7860
 ```
 
-Open the dashboard, go to **New run**, tick models, levels, thinking and prompt options, and start. Progress streams
-live; results are saved to `results/` after every answer, so stopping a run (or the app) keeps what is done.
+Open the dashboard, press **＋** in the dock, pick the levels, where the models run and which models, set thinking
+and prompt options, and press **Start**. Progress streams live; results are saved to `results/` after every answer,
+so stopping a run (or the app) keeps what is done.
 
 To see the dashboard with real data straight away:
 
@@ -345,9 +346,14 @@ Runs made before a field existed simply lack it and still load.
 ## Development
 
 ```bash
-go test ./...                              # engine, providers (fake servers), store, importer, server, report
-./llm-bench serve -web web                 # edit web/ and reload the browser
+make dev     # build, then serve the dashboard from web/ on http://127.0.0.1:7860
+make test    # go vet and every Go test: engine, providers (fake servers), store, importer, server, report
 ```
+
+- **Changed only files in `web/`:** reload the browser. No rebuild or restart needed.
+- **Changed Go code, pulled, or switched branches:** stop the server (Ctrl-C) and run `make dev` again.
+- **`./llm-bench` on its own** shows the dashboard built into the binary, so it won't show `web/` edits until you
+  rebuild. Use it to try a finished build, not while developing.
 
 Layout: `internal/provider` (Ollama, OpenRouter, OpenAI-compatible presets, shared retry and rate-limit client), `internal/bench` (tasks, checks, runner, store, importer),
 `internal/server` (API, run manager, live events), `internal/report` (standalone HTML), `web/` (dashboard: plain

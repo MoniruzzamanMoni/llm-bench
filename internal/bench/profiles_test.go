@@ -334,3 +334,109 @@ func TestCreateSkipsInvalidTasksOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("got %d tasks, %d skipped; want good-1 only, 1 skipped", len(tasks), rep.Skipped)
 	}
 }
+
+// Runs of different levels of an unchanged bench must record the same
+// fingerprint; an edit anywhere in the bench must change it.
+func TestFingerprintsCoverTheWholeBench(t *testing.T) {
+	p, _ := openTestProfiles(t)
+	data, _ := json.Marshal(Bundle{Format: BundleFormat, Version: 1, Categories: []Category{{ID: "math", Label: "Math"}},
+		Tasks: []Task{newTask("one", 1), newTask("two", 2)}})
+	lib, _, err := p.Create(CreateProfile{ID: "fp", Bundle: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l1, _ := p.Load([]string{"fp"}, []int{1})
+	l2, _ := p.Load([]string{"fp"}, []int{2})
+	before := p.Fingerprints(l1)["fp"]
+	if before == "" || before != p.Fingerprints(l2)["fp"] {
+		t.Fatalf("levels 1 and 2 of an unchanged bench: %q and %q, want the same", before, p.Fingerprints(l2)["fp"])
+	}
+	edited := newTask("two", 2)
+	edited.Prompt = "What is 2 + 2? Reply with only the digit."
+	if _, err := lib.PutTask("two", edited); err != nil {
+		t.Fatal(err)
+	}
+	if p.Fingerprints(l1)["fp"] == before {
+		t.Error("editing level 2 left the bench's fingerprint unchanged")
+	}
+}
+
+// A bench whose tasks load and run (a hand-written one without gold answers,
+// say) must copy, and a failed create must not leave its temporary folder.
+func TestCopyKeepsTasksAnImportWouldRefuse(t *testing.T) {
+	p, root := openTestProfiles(t)
+	data, _ := json.Marshal(Bundle{Format: BundleFormat, Version: 1, Categories: []Category{{ID: "math", Label: "Math"}},
+		Tasks: []Task{newTask("good", 1)}})
+	if _, _, err := p.Create(CreateProfile{ID: "src", Bundle: data}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "src", LevelFile(1))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []Task
+	if err := json.Unmarshal(raw, &tasks); err != nil {
+		t.Fatal(err)
+	}
+	noGold := newTask("no-gold", 1)
+	noGold.Gold = ""
+	raw, _ = json.Marshal(append(tasks, noGold))
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err = OpenProfiles(copyTasks(t), nil, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, _, err := p.Create(CreateProfile{ID: "copy", Name: "Copy", From: "src"})
+	if err != nil {
+		t.Fatalf("copying a bench with a task without gold: %v", err)
+	}
+	if got, _ := lib.Snapshot(); len(got) != 2 {
+		t.Fatalf("the copy has %d tasks, want 2", len(got))
+	}
+	if _, _, err := p.Create(CreateProfile{ID: "broken", From: "src", Bundle: []byte("not json")}); err == nil {
+		t.Fatal("a bundle that isn't JSON was accepted")
+	}
+	for _, n := range dirNames(t, root) {
+		if strings.HasPrefix(n, ".tmp-") {
+			t.Errorf("a failed create left %s behind", n)
+		}
+	}
+}
+
+// A level file outside 1-MaxLevel is never loaded, so an edit must not delete it.
+func TestEditKeepsLevelFilesItNeverLoaded(t *testing.T) {
+	p, root := openTestProfiles(t)
+	data, _ := json.Marshal(Bundle{Format: BundleFormat, Version: 1, Categories: []Category{{ID: "math", Label: "Math"}},
+		Tasks: []Task{newTask("one", 1), newTask("two", 2)}})
+	lib, _, err := p.Create(CreateProfile{ID: "odd", Bundle: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stray := filepath.Join(root, "odd", "level-25.json")
+	if err := os.WriteFile(stray, []byte(`[]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.DeleteTask("two"); err != nil { // level 2's file goes, level 25's must stay
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stray); err != nil {
+		t.Errorf("an edit removed a level file it never loaded: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "odd", LevelFile(2))); err == nil {
+		t.Error("the emptied level 2 file was kept")
+	}
+}
+
+func TestProfilesOfListsOnlyBenchesThatSentTasks(t *testing.T) {
+	d, s := newTask("a", 1), newTask("b", 1)
+	s.Profile = "support"
+	if got := ProfilesOf([]Task{d}); got != nil {
+		t.Errorf("default only: %v, want nil", got)
+	}
+	if got := ProfilesOf([]Task{d, s, d}); len(got) != 2 || got[0] != "default" || got[1] != "support" {
+		t.Errorf("default and support: %v", got)
+	}
+}

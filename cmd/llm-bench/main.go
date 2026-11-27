@@ -292,10 +292,8 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	s.Levels = bench.LevelsOf(tasks) // "all" records only the levels that have tasks
-	if ps := split(*profileFlag); len(ps) > 1 || (len(ps) == 1 && bench.NormProfile(ps[0]) != "") {
-		s.Profiles = ps
-	}
+	s.Levels = bench.LevelsOf(tasks)     // "all" records only the levels that have tasks
+	s.Profiles = bench.ProfilesOf(tasks) // the benches that sent tasks, as the dashboard records them
 	store, err := bench.NewStore(c.results)
 	if err != nil {
 		return err
@@ -304,7 +302,7 @@ func run(args []string) error {
 	f := &bench.RunFile{Version: 1, ID: bench.NewID(now), Name: *name, Created: now, Status: bench.StatusRunning,
 		Provider: p.Name(), Settings: s, Total: s.Requests(len(tasks)), Tasks: bench.TaskInfos(tasks),
 		SystemPrompts: bench.SystemPromptsOf(tasks)}
-	f.RecordEnvironment(context.Background(), p, tasks)
+	f.RecordEnvironment(context.Background(), p, profiles.Fingerprints(tasks))
 	if f.Name == "" {
 		f.Name = p.Name() + " · " + now.Format("Jan 2 15:04")
 	}

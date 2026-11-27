@@ -902,7 +902,12 @@ func (l *Library) commit(tasks []Task, meta Meta) error {
 		return err
 	}
 	for _, e := range entries {
-		if levelFilePattern.MatchString(e.Name()) && files[e.Name()] == nil {
+		m := levelFilePattern.FindStringSubmatch(e.Name())
+		if m == nil || files[e.Name()] != nil {
+			continue
+		}
+		// only levels 1-MaxLevel are loaded; any other level file was never read, so it isn't ours to remove
+		if n, _ := strconv.Atoi(m[1]); n >= 1 && n <= MaxLevel {
 			if err := os.Remove(filepath.Join(l.dir, e.Name())); err != nil {
 				return err
 			}

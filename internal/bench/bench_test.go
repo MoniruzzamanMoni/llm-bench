@@ -308,3 +308,35 @@ func TestPendingIncludesUnsentRequestsAfterStop(t *testing.T) {
 		t.Error("a task missing from the task set should be reported")
 	}
 }
+
+// A task saved without a worked example can't be sent with the example
+// prompt. It is skipped, not an error, so resuming the run leaves it alone.
+func TestExamplePromptSkipsTasksWithoutAnExample(t *testing.T) {
+	task := newTask("bare", 1)
+	task.Example = nil
+	f := &fake{respond: func(provider.Request) (*provider.Response, error) { return &provider.Response{Content: "4"}, nil }}
+	s := Settings{Models: []string{"m"}, Levels: []int{1}, Variants: []string{VariantPlain, VariantExample}}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	var got []Result
+	if err := RunJobs(context.Background(), f, s, Jobs(s, []Task{task}), func(st Status) { got = append(got, st.Result) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || len(f.calls) != 1 {
+		t.Fatalf("got %d results and %d requests, want 2 results and 1 request", len(got), len(f.calls))
+	}
+	for _, r := range got {
+		if r.Variant == VariantExample && !r.Skipped {
+			t.Errorf("the example-prompt result is %+v, want skipped", r)
+		}
+		if r.Variant == VariantPlain && (r.Skipped || r.Error != "" || !r.Pass) {
+			t.Errorf("the plain-prompt result is %+v, want a pass", r)
+		}
+	}
+	run := &RunFile{Settings: s, Total: 2, Results: got}
+	pending, err := Pending(run, func(string, string) (Task, bool) { return task, true })
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("resuming would send %d requests (err %v), want none", len(pending), err)
+	}
+}

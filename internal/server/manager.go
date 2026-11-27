@@ -50,7 +50,14 @@ func NewManager(store *bench.Store, log *slog.Logger) *Manager {
 }
 
 // Start begins a new run in the background and returns its file.
-func (m *Manager) Start(p provider.Provider, name string, s bench.Settings, tasks []bench.Task) (*bench.RunFile, error) {
+// taskSets are the fingerprints of the task sets used (Profiles.Fingerprints).
+func (m *Manager) Start(p provider.Provider, name string, s bench.Settings, tasks []bench.Task, taskSets map[string]string) (*bench.RunFile, error) {
+	m.mu.Lock()
+	busy := m.active != nil
+	m.mu.Unlock()
+	if busy { // say so before the model lookup below, which can take seconds (launch checks again)
+		return nil, ErrBusy
+	}
 	now := time.Now()
 	f := &bench.RunFile{Version: 1, ID: bench.NewID(now), Name: name, Created: now, Status: bench.StatusRunning,
 		Provider: p.Name(), Settings: s, Total: s.Requests(len(tasks)), Tasks: bench.TaskInfos(tasks), Results: []bench.Result{},
@@ -58,7 +65,7 @@ func (m *Manager) Start(p provider.Provider, name string, s bench.Settings, task
 	if f.Name == "" {
 		f.Name = p.Name() + " · " + now.Format("Jan 2 15:04")
 	}
-	f.RecordEnvironment(context.Background(), p, tasks)
+	f.RecordEnvironment(context.Background(), p, taskSets)
 	if bu, ok := p.(interface{ BaseURL() string }); ok {
 		f.ProviderURL = bu.BaseURL()
 	}

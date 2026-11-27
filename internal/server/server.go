@@ -274,8 +274,8 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Settings.Levels = bench.LevelsOf(tasks)
-	req.Settings.Profiles = profilesOf(tasks)
-	f, err := s.manager.Start(p, strings.TrimSpace(req.Name), req.Settings, tasks)
+	req.Settings.Profiles = bench.ProfilesOf(tasks)
+	f, err := s.manager.Start(p, strings.TrimSpace(req.Name), req.Settings, tasks, s.profiles.Fingerprints(tasks))
 	if errors.Is(err, ErrBusy) {
 		writeError(w, http.StatusConflict, err.Error())
 		return

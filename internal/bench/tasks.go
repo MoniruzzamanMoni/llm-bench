@@ -3,6 +3,7 @@
 package bench
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -254,13 +255,26 @@ func (t Task) validateBasic() error {
 	return nil
 }
 
+// marshalRaw is json.Marshal without HTML escaping, so <, > and & in checks
+// stay readable in saved files (the file writer turns escaping off too, but
+// it keeps escapes a MarshalJSON method already wrote).
+func marshalRaw(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
 // MarshalJSON writes Values in the order of Keys (then any others sorted),
 // so saved files read the way they were written instead of alphabetically.
 func (c Check) MarshalJSON() ([]byte, error) {
 	type plain Check
 	p := plain(c)
 	p.Values = nil
-	data, err := json.Marshal(p)
+	data, err := marshalRaw(p)
 	if err != nil || len(c.Values) == 0 {
 		return data, err
 	}
@@ -286,8 +300,8 @@ func (c Check) MarshalJSON() ([]byte, error) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		kj, _ := json.Marshal(k)
-		vj, _ := json.Marshal(c.Values[k])
+		kj, _ := marshalRaw(k)
+		vj, _ := marshalRaw(c.Values[k])
 		b.Write(kj)
 		b.WriteByte(':')
 		b.Write(vj)

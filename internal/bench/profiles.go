@@ -3,7 +3,6 @@ package bench
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -183,7 +182,8 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 		return nil, nil, err
 	}
 	tmp := filepath.Join(p.root, ".tmp-"+c.ID+"-"+randHex())
-	cleanup := func() { _ = os.RemoveAll(tmp) }
+	// every way out removes the half-built folder; after the rename below it is gone already
+	defer func() { _ = os.RemoveAll(tmp) }()
 	lib, err := openProfileLibrary(tmp, c.ID)
 	if err != nil {
 		return nil, nil, err
@@ -196,17 +196,11 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		// the tasks load and run in their own bench, so they are copied as they are,
+		// without an import's stricter rules (a gold answer, for one)
 		b := src.Export(nil, nil)
-		b.Profile = nil
-		data, _ := json.Marshal(b)
-		if len(b.Tasks) > 0 {
-			if _, err := lib.Import(data, ImportOptions{}); err != nil {
-				cleanup()
-				return nil, nil, fmt.Errorf("copying %q: %w", from, err)
-			}
-		} else if err := lib.mergeMeta(b.Categories, b.Levels); err != nil {
-			cleanup()
-			return nil, nil, err
+		if err := lib.adopt(b.Tasks, b.Categories, b.Levels); err != nil {
+			return nil, nil, fmt.Errorf("copying %q: %w", from, err)
 		}
 	}
 	var rep *ImportReport
@@ -230,11 +224,9 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 			r, err := lib.Import(c.Bundle, ImportOptions{SkipInvalid: c.SkipInvalid})
 			rep = &r
 			if err != nil {
-				cleanup()
 				return nil, rep, err
 			}
 		} else if err := lib.mergeMeta(b.Categories, b.Levels); err != nil {
-			cleanup()
 			return nil, nil, err
 		}
 	}
@@ -242,17 +234,14 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 		c.Name = c.ID
 	}
 	if err := lib.SetInfo(c.Name, c.Description); err != nil {
-		cleanup()
 		return nil, rep, err
 	}
 	if c.SystemPrompt != "" {
 		if err := lib.SetSystemPrompt(c.SystemPrompt); err != nil {
-			cleanup()
 			return nil, rep, err
 		}
 	}
 	if err := os.Rename(tmp, final); err != nil {
-		cleanup()
 		return nil, rep, err
 	}
 	lib, err = openProfileLibrary(final, c.ID)
@@ -332,6 +321,50 @@ func (p *Profiles) Load(names []string, levels []int) ([]Task, error) {
 	return out, nil
 }
 
+// ProfilesOf lists the profiles of tasks by API name, in first-seen order;
+// nil when only the default profile is used (so such runs look as before).
+func ProfilesOf(tasks []Task) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, t := range tasks {
+		if n := ProfileName(t.Profile); !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	if len(out) == 1 && out[0] == DefaultProfile {
+		return nil
+	}
+	return out
+}
+
+// Fingerprints hashes the whole current task set of every profile the given
+// tasks come from (see TaskSetHashes). It hashes every level, not only the
+// ones a run uses, so two runs of different levels of an unchanged bench
+// record the same fingerprint, and a changed one means the bench was edited.
+func (p *Profiles) Fingerprints(tasks []Task) map[string]string {
+	var all []Task
+	seen := map[string]bool{}
+	for _, t := range tasks {
+		n := ProfileName(t.Profile)
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		lib, err := p.Get(n)
+		if err != nil { // not a loaded profile: fall back to the tasks given
+			for _, u := range tasks {
+				if ProfileName(u.Profile) == n {
+					all = append(all, u)
+				}
+			}
+			continue
+		}
+		all = append(all, lib.ByIDList()...)
+	}
+	return TaskSetHashes(all)
+}
+
 // Find returns a task of a profile, with Profile set.
 func (p *Profiles) Find(profile, id string) (Task, bool) {
 	lib, err := p.Get(profile)
@@ -360,8 +393,20 @@ func (p *Profiles) AllCategories() []Category {
 // mergeMeta adds categories and levels without tasks (for copying or
 // importing a profile that has none yet).
 func (l *Library) mergeMeta(cats []Category, levels []LevelInfo) error {
+	return l.adopt(nil, cats, levels)
+}
+
+// adopt replaces the tasks with a copy of tasks (nil keeps the current ones)
+// and adds the categories and levels. The tasks are not checked the way an
+// import checks them: it is for copying a bench whose tasks already load.
+func (l *Library) adopt(tasks []Task, cats []Category, levels []LevelInfo) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if tasks == nil {
+		tasks = l.tasks
+	} else {
+		tasks = cloneTasks(tasks)
+	}
 	meta := cloneMeta(l.meta)
 	have := l.categorySet(meta)
 	for _, c := range cats {
@@ -378,7 +423,7 @@ func (l *Library) mergeMeta(cats []Category, levels []LevelInfo) error {
 			meta.Levels = upsertLevel(meta.Levels, x)
 		}
 	}
-	return l.commit(l.tasks, meta)
+	return l.commit(tasks, meta)
 }
 
 func randHex() string {

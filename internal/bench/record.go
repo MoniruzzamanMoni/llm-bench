@@ -67,12 +67,14 @@ func TaskSetHashes(tasks []Task) map[string]string {
 	return out
 }
 
-// RecordEnvironment fills the run's reproducibility record. Describing the
-// models is best effort: a provider that cannot say, or a slow or failing
-// lookup, records nothing and never stops the run.
-func (f *RunFile) RecordEnvironment(ctx context.Context, p provider.Provider, tasks []Task) {
+// RecordEnvironment fills the run's reproducibility record: the app version,
+// the task sets' fingerprints (see Profiles.Fingerprints) and what the
+// provider says about the models. Describing the models is best effort: a
+// provider that cannot say, or a slow or failing lookup, records nothing and
+// never stops the run.
+func (f *RunFile) RecordEnvironment(ctx context.Context, p provider.Provider, taskSets map[string]string) {
 	f.AppVersion = AppVersion()
-	f.TaskSets = TaskSetHashes(tasks)
+	f.TaskSets = taskSets
 	d, ok := p.(provider.Describer)
 	if !ok {
 		return

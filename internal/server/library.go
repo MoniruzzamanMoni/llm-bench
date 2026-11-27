@@ -349,23 +349,6 @@ func (s *Server) libFor(w http.ResponseWriter, r *http.Request) (*bench.Library,
 	return lib, true
 }
 
-// profilesOf lists the profiles of tasks by API name, in first-seen order;
-// nil when only the default profile is used (so such runs look as before).
-func profilesOf(tasks []bench.Task) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, t := range tasks {
-		if n := bench.ProfileName(t.Profile); !seen[n] {
-			seen[n] = true
-			out = append(out, n)
-		}
-	}
-	if len(out) == 1 && out[0] == bench.DefaultProfile {
-		return nil
-	}
-	return out
-}
-
 func (s *Server) profileRoutes() {
 	s.mux.HandleFunc("GET /api/profiles", s.listProfiles)
 	s.mux.HandleFunc("POST /api/profiles", s.createProfile)
@@ -426,17 +409,27 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	var req struct {
-		Name         string  `json:"name"`
-		Description  string  `json:"description"`
-		SystemPrompt *string `json:"system_prompt"` // absent = unchanged
+	var req struct { // each field: absent = unchanged
+		Name         *string `json:"name"`
+		Description  *string `json:"description"`
+		SystemPrompt *string `json:"system_prompt"`
 	}
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := lib.SetInfo(req.Name, req.Description); err != nil {
-		libraryError(w, err)
-		return
+	if req.Name != nil || req.Description != nil {
+		_, meta := lib.Snapshot()
+		name, desc := meta.Name, meta.Description
+		if req.Name != nil {
+			name = *req.Name
+		}
+		if req.Description != nil {
+			desc = *req.Description
+		}
+		if err := lib.SetInfo(name, desc); err != nil {
+			libraryError(w, err)
+			return
+		}
 	}
 	if req.SystemPrompt != nil {
 		if err := lib.SetSystemPrompt(*req.SystemPrompt); err != nil {

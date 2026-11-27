@@ -465,6 +465,13 @@ func TestProfilesEndpointsAndMultiProfileRun(t *testing.T) {
 	if code, out = do(t, "POST", hs.URL+"/api/profiles", `{"id":"mine","name":"My task","description":"Extract order numbers."}`); code != 201 {
 		t.Fatalf("empty profile = %d %v", code, out)
 	}
+	// a PUT changes only the fields it sends
+	if code, out = do(t, "PUT", hs.URL+"/api/profiles/mine", `{"system_prompt":"Be brief."}`); code != 200 {
+		t.Fatalf("system prompt only = %d %v", code, out)
+	}
+	if pr := out["profile"].(map[string]any); pr["name"] != "My task" || pr["description"] != "Extract order numbers." {
+		t.Errorf("a PUT without name or description changed them: %v", pr)
+	}
 	code, list := do(t, "GET", hs.URL+"/api/profiles", "")
 	if code != 200 || len(list["profiles"].([]any)) != 3 {
 		t.Fatalf("profiles = %v", list)

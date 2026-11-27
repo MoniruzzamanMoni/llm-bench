@@ -201,6 +201,13 @@ func RunJobs(ctx context.Context, p provider.Provider, s Settings, jobs []Job, e
 			send()
 			continue
 		}
+		if j.Variant == VariantExample && j.Task.Example == nil {
+			// nothing to send (a task may be saved without an example): skipped, so
+			// resuming the run doesn't send it again and fail the same way
+			r.Skipped, r.Error = true, "no worked example for the example prompt"
+			send()
+			continue
+		}
 		if busy[j.Model] >= busyLimit {
 			r.Error = NotRunPrefix + j.Model + " stayed rate-limited by its provider; resume the run later"
 			send()
