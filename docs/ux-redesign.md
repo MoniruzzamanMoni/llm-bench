@@ -32,6 +32,24 @@ After the first review (2026-11-27):
 - **Run setup:** **Where** (This Mac or Cloud, the provider, its address and key) is an open tile at the top, above the
   levels. Each visit starts on This Mac; Cloud remembers its last provider.
 
+After the second review (2026-11-27):
+
+- **The stack:** every card in it takes the top card's size, and the cards behind are no longer scaled down.
+  They line up with the top card and show only as a strip above it.
+- **Home:** "LLM Bench" is in the accent colour (`--sel`, terracotta).
+- **Run setup:** the order is levels, Where, then models.
+- **Custom view and Choose models:** the count and Next / Show result sit in a bar pinned above the dock.
+- **Benches:**
+  - **Copy prompt template** copies a prompt (`GET /api/bench-prompt`) that has an AI assistant write a whole bench
+    (profile, categories, levels, tasks) in the format Import bench reads. When the clipboard isn't available
+    (on a LAN address, say), the template opens in a dialog instead.
+  - Import bench also reads an AI reply saved as text: the first fenced json block.
+  - When some tasks fail their own check, New bench offers "Create without the N rejected tasks"
+    (`skip_invalid` on `POST /api/profiles`).
+  - The empty `json-output` bench was moved to `profiles/.trash`, and `examples/profiles/git-helper.json` (the
+    gitask app's bench) was imported as `git-helper`.
+- **Evaluate by AI** (a check scored by a judge model) is planned in [ai-check.md](ai-check.md), not built.
+
 [design-system.md](design-system.md), the analysis of an earlier reference, is superseded by §1.
 
 **Words:**

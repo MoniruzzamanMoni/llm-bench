@@ -37,6 +37,7 @@
       <div class="cv-actions start">
         <button type="button" class="primary" id="bench-new">＋ Create new bench</button>
         <button type="button" id="bench-import" title="A task file exported from a bench, or an AI reply with a ```json block">Import bench…</button>
+        <button type="button" id="bench-template" title="A prompt for an AI assistant that writes a whole bench in the format Import bench reads">Copy prompt template</button>
         <span class="muted small" id="benches-note"></span>
         <input type="file" id="bench-file" accept=".json,.txt,.md,application/json,text/plain" hidden>
       </div>
@@ -196,6 +197,15 @@
     </header>
     <div class="cv-body">
       <form class="tiles" id="run-form" autocomplete="off">
+        <div class="strip strip-wrap">
+          <div class="chips" id="level-chips" role="group" aria-label="Levels"></div>
+          <div class="presets">
+            <button type="button" data-levels="all">All</button>
+            <button type="button" data-levels="1-5">1–5</button>
+            <button type="button" data-levels="6-10">6–10</button>
+            <button type="button" data-levels="1">Just 1</button>
+          </div>
+        </div>
         <div class="tile tile-col" id="where-tile">
           <div class="tile-head"><span class="t-title">Where</span>
             <div class="actions">
@@ -213,15 +223,6 @@
             <label class="field" id="key-field"><span>API key <span class="muted" id="key-state"></span></span>
               <input type="password" id="p-key" autocomplete="off" placeholder="only needed if the key variable is not set"></label>
             <label class="check" id="free-field"><input type="checkbox" class="switch" id="or-free" checked> Free models only</label>
-          </div>
-        </div>
-        <div class="strip strip-wrap">
-          <div class="chips" id="level-chips" role="group" aria-label="Levels"></div>
-          <div class="presets">
-            <button type="button" data-levels="all">All</button>
-            <button type="button" data-levels="1-5">1–5</button>
-            <button type="button" data-levels="6-10">6–10</button>
-            <button type="button" data-levels="1">Just 1</button>
           </div>
         </div>
         <div class="tile tile-col">
@@ -313,8 +314,8 @@
     <div class="cv-body">
       <div class="strip strip-wrap" id="custom-sets" role="group" aria-label="Bench"></div>
       <div class="tiles" id="custom-runs"></div>
-      <div class="cv-actions spread"><span class="muted" id="custom-count"></span><button type="button" class="primary" id="custom-next">Next: choose models →</button></div>
     </div>
+    <div class="cv-bar"><span class="muted" id="custom-count"></span><button type="button" class="primary" id="custom-next">Next: choose models →</button></div>
     <footer class="cv-foot"></footer>
   </section>
 
@@ -327,8 +328,8 @@
     <div class="cv-body">
       <p class="t-sub" style="margin:0">Tick to include a configuration. Star up to 6 to compare them in colour.</p>
       <div class="tiles" id="models-list"></div>
-      <div class="cv-actions spread"><span class="muted" id="models-count"></span><button type="button" class="primary" id="models-next">Show result →</button></div>
     </div>
+    <div class="cv-bar"><span class="muted" id="models-count"></span><button type="button" class="primary" id="models-next">Show result →</button></div>
     <footer class="cv-foot"></footer>
   </section>
 

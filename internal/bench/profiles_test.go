@@ -2,6 +2,7 @@ package bench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -259,5 +260,77 @@ func TestProfileSystemPromptIsSentAndRecorded(t *testing.T) {
 	sup, _ := re.Get("support")
 	if sup.SystemPrompt() != "A new prompt." || lib.Export(nil, nil).Profile.SystemPrompt != "A new prompt." {
 		t.Errorf("reloaded system prompt = %q", sup.SystemPrompt())
+	}
+}
+
+// The template's own example must import as a bench, with its categories,
+// levels and profile, so an AI that copies its shape writes a valid file.
+func TestBenchPromptExampleCreatesABench(t *testing.T) {
+	p, _ := openTestProfiles(t)
+	prompt := BenchPrompt(p.Default().ByIDList())
+	for _, want := range []string{"My bench (fill in", `"profile"`, `"levels"`, `"categories"`, "json_schema", "MUST pass"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("template lacks %q", want)
+		}
+	}
+	i := strings.Index(prompt, "```json\n")
+	j := strings.Index(prompt[i+8:], "\n```")
+	if i < 0 || j < 0 {
+		t.Fatal("template has no ```json block")
+	}
+	block := prompt[i+8 : i+8+j]
+	b, err := ParseBundle([]byte(block))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, rep, err := p.Create(CreateProfile{ID: "from-template", Bundle: []byte(block)})
+	if err != nil {
+		t.Fatalf("create from the template's example: %v (%+v)", err, rep)
+	}
+	tasks, meta := lib.Snapshot()
+	if len(tasks) == 0 || len(tasks) != len(b.Tasks) {
+		t.Fatalf("imported %d tasks, want %d", len(tasks), len(b.Tasks))
+	}
+	if meta.Name != "My bench" || meta.Description == "" {
+		t.Errorf("profile not taken from the file: name %q, description %q", meta.Name, meta.Description)
+	}
+	cats := map[string]bool{}
+	for _, c := range meta.Categories {
+		cats[c.ID] = true
+	}
+	for _, c := range b.Categories {
+		if !cats[c.ID] {
+			t.Errorf("category %q missing", c.ID)
+		}
+	}
+	names := map[int]string{}
+	for _, l := range meta.Levels {
+		names[l.Level] = l.Name
+	}
+	for _, l := range b.Levels {
+		if names[l.Level] != l.Name {
+			t.Errorf("level %d named %q, want %q", l.Level, names[l.Level], l.Name)
+		}
+	}
+}
+
+func TestCreateSkipsInvalidTasksOnlyWhenAsked(t *testing.T) {
+	p, root := openTestProfiles(t)
+	bad := newTask("bad-1", 1)
+	bad.Gold = "5" // fails its own check
+	data, _ := json.Marshal(Bundle{Format: BundleFormat, Version: 1, Categories: []Category{{ID: "math", Label: "Math"}},
+		Tasks: []Task{newTask("good-1", 1), bad}})
+	if _, _, err := p.Create(CreateProfile{ID: "strict", Bundle: data}); err == nil {
+		t.Fatal("a bundle with a failing gold was accepted")
+	}
+	if _, err := os.Stat(filepath.Join(root, "strict")); err == nil {
+		t.Fatal("a refused bundle left its folder behind")
+	}
+	lib, rep, err := p.Create(CreateProfile{ID: "lenient", Bundle: data, SkipInvalid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tasks, _ := lib.Snapshot(); len(tasks) != 1 || tasks[0].ID != "good-1" || rep.Skipped != 1 {
+		t.Fatalf("got %d tasks, %d skipped; want good-1 only, 1 skipped", len(tasks), rep.Skipped)
 	}
 }

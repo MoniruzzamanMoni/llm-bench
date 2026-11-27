@@ -2838,6 +2838,7 @@
       el.inert = depth > 0; // only the top card takes input
     }
     const el = cardEl(id);
+    $("#deck").dataset.size = el.dataset.size || "regular"; // the cards behind take the top card's size
     if (!before || before.card !== id) {
       el.classList.remove("enter", "enter-back");
       void el.offsetWidth; // restart the animation
@@ -3147,6 +3148,7 @@
     $("#nb-form").onsubmit = createBench;
     $("#bench-new").onclick = () => { if (nb.imported) resetNewBench(); openCard("newbench"); };
     $("#bench-import").onclick = () => $("#bench-file").click();
+    $("#bench-template").onclick = copyBenchTemplate;
     $("#bench-file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importBenchFile(f); };
   }
   // a copy or an import brings its own levels and categories: the counters don't apply
@@ -3164,12 +3166,33 @@
     syncStartMode();
     renderNewBench();
   }
+  // Copy prompt template: a prompt an AI assistant follows to write a whole bench that Import bench reads
+  async function copyBenchTemplate() {
+    let text;
+    try { text = (await api("/api/bench-prompt")).prompt; } catch (e) { toast("Could not get the template: " + e.message); return; }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Prompt template copied. Fill in the brackets, send it to an AI assistant, then Import bench with its reply.");
+    } catch (e) {
+      const area = h("textarea", { rows: 18, class: "mono", readonly: true, spellcheck: "false" });
+      area.value = text;
+      const state = h("span", { class: "muted small" });
+      openDialog("Prompt template", h("div", { class: "tiles" },
+        h("p", { class: "muted small" }, "Fill in the brackets, send it to an AI assistant, save its reply, then use Import bench."), area),
+        [state, h("button", { type: "button", class: "primary", onclick: () => { area.select(); document.execCommand("copy"); state.textContent = "Copied ✓"; } }, "Copy")], true);
+      area.select();
+    }
+  }
   // Import bench: read the file, fill the New bench card with its name and tasks, and let the user check it
   async function importBenchFile(f) {
     let text;
     try { text = await f.text(); } catch (e) { toast("Could not read " + f.name + "."); return; }
     let j = null;
-    try { j = JSON.parse(text); } catch (e) { /* an AI reply with a ```json block: the server finds it */ }
+    try { j = JSON.parse(text); } catch (e) {
+      // an AI reply: the bench is its first ```json block (the server finds it the same way)
+      const m = text.match(/```(?:json)?[ \t]*\r?\n([\s\S]*?)```/);
+      if (m) try { j = JSON.parse(m[1]); } catch (x) { /* not JSON either: the server reports it */ }
+    }
     const ref = (j && j.profile) || {};
     const tasks = j && Array.isArray(j.tasks) ? j.tasks : null;
     resetNewBench();
@@ -3195,8 +3218,8 @@
     } else $("#nb-note").textContent = `Importing ${f.name}. Its tasks are checked when you create the bench.`;
     openCard("newbench");
   }
-  async function createBench(e) {
-    e.preventDefault();
+  async function createBench(e, skipInvalid) {
+    if (e) e.preventDefault();
     const err = $("#nb-error");
     err.textContent = "";
     const name = $("#nb-name").value.trim();
@@ -3225,17 +3248,25 @@
       if (!$("#nb-bundle").value.trim()) { err.textContent = "Paste or choose a task file."; return; }
       body.bundle = $("#nb-bundle").value;
     }
+    if (skipInvalid) body.skip_invalid = true;
     $("#nb-create").disabled = true;
     try {
       const res = await fetch("/api/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       let j = {};
       try { j = await res.json(); } catch (x) { /* not JSON */ }
       if (!res.ok) {
-        err.textContent = j.error || "Could not create the bench.";
-        if (j.report && j.report.errors) err.append(h("ul", { class: "issue-list" }, j.report.errors.slice(0, 50).map((x) => h("li", null, (x.index >= 0 ? `#${x.index + 1} ` : "") + x.message))));
+        const issues = (j.report && j.report.errors) || [];
+        err.textContent = issues.length ? `The file has ${plural(issues.length, "problem")}:` : j.error || "Could not create the bench.";
+        if (issues.length) err.append(h("ul", { class: "issue-list" }, j.report.errors.slice(0, 50).map((x) => h("li", null, (x.index >= 0 ? `#${x.index + 1} ` : "") + x.message))));
+        // tasks that fail their own check (common in AI-written files) can be left out instead
+        const bad = j.report && j.report.errors ? new Set(j.report.errors.filter((x) => x.index >= 0).map((x) => x.index)).size : 0;
+        const meta = j.report && j.report.errors ? j.report.errors.some((x) => x.index < 0) : false;
+        if (bad && !meta && j.report.received > bad) err.append(h("div", { class: "actions" },
+          h("button", { type: "button", onclick: () => createBench(null, true) }, `Create without the ${plural(bad, "rejected task")}`)));
         return;
       }
-      lib.flash = `Created the bench “${j.profile.name}”.` + (j.report ? ` Imported ${j.report.added.length} tasks.` : "");
+      lib.flash = `Created the bench “${j.profile.name}”.` + (j.report ? ` Imported ${plural(j.report.added.length, "task")}` +
+        (j.report.skipped ? `; left out ${plural(j.report.skipped, "task")} that failed ${j.report.skipped === 1 ? "its" : "their"} own check.` : ".") : "");
       resetNewBench();
       setLibProfile(j.profile.id);
       await libraryChanged();

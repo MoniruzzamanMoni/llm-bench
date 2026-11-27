@@ -133,14 +133,15 @@ svg { flex: none; }
   background: var(--card); border-radius: var(--r-card); box-shadow: var(--card-shadow);
   transform-origin: 50% 0; transition: transform 0.32s var(--ease), opacity 0.32s var(--ease), filter 0.32s;
 }
-.cv[data-size="wide"] { width: min(1240px, calc(100vw - 64px)); }
+/* every card in the stack takes the top card's size, so the ones behind line up with it */
+.deck[data-size="wide"] .cv { width: min(1240px, calc(100vw - 64px)); }
 .cv.active { z-index: 3; }
-.cv.behind-1 { z-index: 2; transform: translateY(-16px) scale(0.96); opacity: 0.6; pointer-events: none; filter: saturate(0.85); }
-.cv.behind-2 { z-index: 1; transform: translateY(-30px) scale(0.92); opacity: 0.3; pointer-events: none; }
+.cv.behind-1 { z-index: 2; transform: translateY(-16px); opacity: 0.6; pointer-events: none; filter: saturate(0.85); }
+.cv.behind-2 { z-index: 1; transform: translateY(-30px); opacity: 0.3; pointer-events: none; }
 .cv.enter { animation: card-in 0.34s var(--ease); }
 .cv.enter-back { animation: card-back 0.3s var(--ease); }
 @keyframes card-in { from { opacity: 0; transform: translateY(28px) scale(0.985); } to { opacity: 1; transform: none; } }
-@keyframes card-back { from { opacity: 0.6; transform: translateY(-16px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes card-back { from { opacity: 0.6; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
 
 .cv-head { flex: none; padding: 24px var(--pad) 0; display: flex; flex-direction: column; gap: 2px; }
 .cv-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 2.5rem; }
@@ -662,7 +663,7 @@ html.stage .toasts { bottom: auto; top: 24px; }
 @media (max-width: 760px) {
   :root { --pad: 22px; --r-card: 0px; }
   .deck { padding: 0; }
-  .cv, .cv[data-size="wide"] { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; }
+  .cv, .deck[data-size="wide"] .cv { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; }
   .cv.behind-1, .cv.behind-2 { display: none !important; }
   .cv-head { padding-top: 14px; }
   .cv-foot { padding: 0 12px 12px; }
@@ -707,7 +708,7 @@ html.print-all .screen { display: flex; }
 .cv-body > *, .cv-head > * { flex-shrink: 0; }
 
 /* ---------- Home: the app's name, four numbers, the models that pass most ---------- */
-.cv-brand { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.cv-brand { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; color: var(--sel); }
 .stats { padding: 10px; gap: 4px; }
 .stat {
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px;
@@ -736,3 +737,8 @@ button.stat:hover { background: var(--tile-hover); }
   .mrow .mbar { grid-column: 2 / -1; grid-row: 2; }
 }
 #home-now:empty, #home-models:empty { display: none; }
+/* a card's main action, pinned between the scrolling body and the dock */
+.cv-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px var(--pad) 12px; box-shadow: 0 -1px 0 var(--grid); }
+.cv-bar .muted { font-size: 0.875rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-bar button { flex: none; }
+@media (max-width: 760px) { .cv-bar { padding: 8px var(--pad); } }

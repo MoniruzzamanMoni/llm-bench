@@ -123,6 +123,7 @@ good answers.
 **Next (weeks 3–5): real-world depth**
 - Dashboard redesign: one card per job (create a bench, run it, read the result), with a Stage mode for the talk (L)
   ([plan](ux-redesign.md))
+- Evaluate by AI: a check scored by a judge model, set per bench (M) ([plan](ai-check.md))
 - Task templates (M)
 - Hardware awareness and one-click pull (M)
 - LLM-as-judge and human review (M)

@@ -110,25 +110,9 @@ func (l *Library) AIPrompt(o AIPromptOptions, fallback []Task) string {
 	p("- Task ids: start with `%s-`, then the level and a short word, e.g. `%s-l%d-%s-1`. They must not reuse any of these existing ids: %s.\n\n",
 		o.IDPrefix, o.IDPrefix, o.Levels[0], word, existingIDSample(tasks))
 
-	p("## Rules\n\n")
-	p("1. Every task must have exactly one correct answer that a program can check. Avoid opinion, open-ended or ambiguous prompts.\n")
-	p("2. End each prompt with a reply instruction such as \"Reply with only the number.\" so the answer is short and checkable.\n")
-	p("3. `gold` is a correct answer. It MUST pass the task's own check; tasks whose gold fails are rejected on import. Work the answer out step by step before writing it, and double-check counts and arithmetic.\n")
-	p("4. `example` is a worked example on a DIFFERENT item of the same kind (different numbers or words) with its correct answer. Its answer must NOT also pass the real task's check.\n")
-	p("5. Make difficulty rise with the level: more steps, larger numbers, longer inputs, more distractors. Avoid well-known puzzles (e.g. letters in \"strawberry\") that models may have memorised.\n")
-	p("6. Use plain ASCII quotes inside prompts and escape them properly in JSON.\n\n")
-
-	p("## Check types (field `check`)\n\n")
-	p("- `{\"type\": \"equals\", \"expected\": \"44\"}`: the reply must equal `expected`, ignoring case, surrounding spaces, quotes and a trailing period. Best for numbers, single words and short exact strings.\n")
-	p("- `{\"type\": \"regex\", \"pattern\": \"^\\\\s*apple\\\\s*,\\\\s*banana\\\\s*$\"}`: the reply must match a Go (RE2) regular expression. Use it when several spellings are fine; anchor with ^ and $. Remember to double the backslashes in JSON.\n")
-	p("- `{\"type\": \"words\", \"words\": 7, \"any_word\": [\"rain\", \"rainy\"]}`: the reply has exactly `words` whitespace-separated words; optional `any_word` requires at least one of those words (case-insensitive).\n")
-	p("- `{\"type\": \"json_keys\", \"keys\": [\"x\", \"y\"], \"values\": {\"x\": \"3\", \"y\": \"-4\"}}`: the reply is a JSON object with all `keys`; optional `values` also fixes their values (compared as text, case-insensitive). Code fences around the JSON are allowed.\n")
-	p("- `{\"type\": \"numeric\", \"expected\": \"1250.50\", \"tolerance\": 0.01}`: the reply holds exactly one number, within `tolerance` of `expected`. Thousands separators, currency signs and units are ignored. Best for amounts, counts and measurements.\n")
-	p("- `{\"type\": \"one_of\", \"one_of\": [\"billing\", \"payments\"]}`: the reply equals one of the listed answers (compared like equals). Use it when there are synonyms.\n")
-	p("- `{\"type\": \"contains\", \"contains\": [\"refund\", \"4417\"]}`: the reply contains every listed string (case-insensitive). Use it for free-text replies that must mention key facts.\n")
-	p("- `{\"type\": \"json_schema\", \"schema\": {\"type\": \"object\", \"required\": [\"total\"], \"properties\": {\"total\": {\"type\": \"number\"}}}}`: the reply is JSON matching the schema. Only these keywords are allowed: %s. Any other keyword makes the task invalid.\n\n", strings.Join(SupportedSchemaKeywords(), ", "))
-
-	p("## Output format\n\n")
+	b.WriteString(taskRulesText())
+	b.WriteString(checkTypesText())
+	p("\n## Output format\n\n")
 	p("Reply with ONE JSON object and nothing else (a ```json fenced block is fine). Shape:\n\n")
 	ex := Bundle{Format: BundleFormat, Version: 1, Tasks: exampleTasks(samples, want)}
 	if nc := strings.TrimSpace(o.NewCategory); nc != "" || len(want) == 0 {
@@ -188,4 +172,89 @@ func joinInts(a []int) string {
 		s[i] = fmt.Sprint(n)
 	}
 	return strings.Join(s, ", ")
+}
+
+// taskRulesText is the rules every written task must follow, shared by both prompts.
+func taskRulesText() string {
+	var b strings.Builder
+	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
+	p("## Rules\n\n")
+	p("1. Every task must have exactly one correct answer that a program can check. Avoid opinion, open-ended or ambiguous prompts.\n")
+	p("2. End each prompt with a reply instruction such as \"Reply with only the number.\" so the answer is short and checkable.\n")
+	p("3. `gold` is a correct answer. It MUST pass the task's own check; tasks whose gold fails are rejected on import. Work the answer out step by step before writing it, and double-check counts and arithmetic.\n")
+	p("4. `example` is a worked example on a DIFFERENT item of the same kind (different numbers or words) with its correct answer. Its answer must NOT also pass the real task's check.\n")
+	p("5. Make difficulty rise with the level: more steps, larger numbers, longer inputs, more distractors. Avoid well-known puzzles (e.g. letters in \"strawberry\") that models may have memorised.\n")
+	p("6. Use plain ASCII quotes inside prompts and escape them properly in JSON.\n\n")
+	return b.String()
+}
+
+// checkTypesText describes every check type, shared by both prompts so they can't drift apart.
+func checkTypesText() string {
+	var b strings.Builder
+	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
+	p("## Check types (field `check`)\n\n")
+	p("- `{\"type\": \"equals\", \"expected\": \"44\"}`: the reply must equal `expected`, ignoring case, surrounding spaces, quotes and a trailing period. Best for numbers, single words and short exact strings.\n")
+	p("- `{\"type\": \"regex\", \"pattern\": \"^\\\\s*apple\\\\s*,\\\\s*banana\\\\s*$\"}`: the reply must match a Go (RE2) regular expression. Use it when several spellings are fine; anchor with ^ and $. Remember to double the backslashes in JSON.\n")
+	p("- `{\"type\": \"words\", \"words\": 7, \"any_word\": [\"rain\", \"rainy\"]}`: the reply has exactly `words` whitespace-separated words; optional `any_word` requires at least one of those words (case-insensitive).\n")
+	p("- `{\"type\": \"json_keys\", \"keys\": [\"x\", \"y\"], \"values\": {\"x\": \"3\", \"y\": \"-4\"}}`: the reply is a JSON object with all `keys`; optional `values` also fixes their values (compared as text, case-insensitive). Code fences around the JSON are allowed.\n")
+	p("- `{\"type\": \"numeric\", \"expected\": \"1250.50\", \"tolerance\": 0.01}`: the reply holds exactly one number, within `tolerance` of `expected`. Thousands separators, currency signs and units are ignored. Best for amounts, counts and measurements.\n")
+	p("- `{\"type\": \"one_of\", \"one_of\": [\"billing\", \"payments\"]}`: the reply equals one of the listed answers (compared like equals). Use it when there are synonyms.\n")
+	p("- `{\"type\": \"contains\", \"contains\": [\"refund\", \"4417\"]}`: the reply contains every listed string (case-insensitive). Use it for free-text replies that must mention key facts.\n")
+	p("- `{\"type\": \"json_schema\", \"schema\": {\"type\": \"object\", \"required\": [\"total\"], \"properties\": {\"total\": {\"type\": \"number\"}}}}`: the reply is JSON matching the schema. Only these keywords are allowed: %s. Any other keyword makes the task invalid.\n", strings.Join(SupportedSchemaKeywords(), ", "))
+	return b.String()
+}
+
+// BenchPrompt returns a template an AI assistant can follow to write a whole
+// bench (its profile, categories, levels and tasks) in the import format. The
+// user fills in the bracketed part first. The embedded example is itself a
+// valid bundle, built from real tasks (fallback), so its format can't be wrong.
+func BenchPrompt(fallback []Task) string {
+	var b strings.Builder
+	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
+	p("Write a complete benchmark (a \"bench\") for llm-bench, a tool that tests language models with short prompts that are scored automatically. Your reply is imported as a new bench.\n\n")
+	p("## My bench (fill in the brackets before sending)\n\n")
+	p("- Name: [e.g. Git helper]\n")
+	p("- What the models should be good at: [the use case: who asks, what the inputs look like, what a correct reply is]\n")
+	p("- System prompt the models get with every task: [the instructions your app sends, or \"none\"]\n")
+	p("- Levels: [5], from 1 = easiest to the hardest\n")
+	p("- Categories: [4]: [name them, or write \"you choose\"]\n")
+	p("- Tasks: [2] for every level in every category\n\n")
+	p("## What to write\n\n")
+	p("- `profile`: `id` (1-40 lowercase letters, digits, - or _), `name`, `description` (one or two sentences on the use case) and `system_prompt` (empty if none).\n")
+	p("- `categories`: one per category, with `id` (a short lowercase id that starts with a letter, using letters, digits and _), `label` and a one-sentence `description`.\n")
+	p("- `levels`: one per level, numbered from 1 (at most %d), with a `name` of two or three words and a `description` of what makes that level harder.\n", MaxLevel)
+	p("- `tasks`: the number asked for, in every level and every category. Ids are `<category>-l<level>-<n>`, e.g. `extract-l2-1`; every id must be unique.\n")
+	p("- Every task's `category` must be one of the category ids, and its `level` one of the levels.\n\n")
+	b.WriteString(taskRulesText())
+	b.WriteString(checkTypesText())
+	p("\n## Output format\n\n")
+	p("Reply with ONE JSON object and nothing else (a ```json fenced block is fine). Shape:\n\n")
+	ex := Bundle{Format: BundleFormat, Version: 1,
+		Profile: &ProfileRef{ID: "my-bench", Name: "My bench", Description: "One or two sentences on what the models should be good at.", SystemPrompt: ""},
+		Tasks:   exampleTasks(fallback, nil)}
+	label := map[string]Category{}
+	for _, c := range defaultCategories {
+		label[c.ID] = c
+	}
+	seenCat, seenLevel := map[string]bool{}, map[int]bool{}
+	for _, t := range ex.Tasks {
+		if !seenCat[t.Category] {
+			seenCat[t.Category] = true
+			c := label[t.Category]
+			if c.ID == "" {
+				c = Category{ID: t.Category, Label: t.Category}
+			}
+			ex.Categories = append(ex.Categories, c)
+		}
+		if !seenLevel[t.Level] {
+			seenLevel[t.Level] = true
+			ex.Levels = append(ex.Levels, LevelInfo{Level: t.Level, Name: fmt.Sprintf("Level %d name", t.Level), Description: "What makes this level harder."})
+		}
+	}
+	sort.Slice(ex.Levels, func(i, j int) bool { return ex.Levels[i].Level < ex.Levels[j].Level })
+	data, _ := json.MarshalIndent(ex, "", "  ")
+	p("```json\n%s\n```\n\n", data)
+	p("(The example's categories, levels and tasks only show the format; write your own for the bench described above.)\n\n")
+	p("Each task needs: `id`, `level` (a number), `category`, `prompt`, `check`, `gold`, and `example` (`prompt` + `answer`).\n")
+	return b.String()
 }

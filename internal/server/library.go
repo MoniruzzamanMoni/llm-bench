@@ -28,6 +28,7 @@ func (s *Server) libraryRoutes() {
 	s.mux.HandleFunc("POST /api/library/import", s.importLibrary)
 	s.mux.HandleFunc("POST /api/library/check", s.tryCheck)
 	s.mux.HandleFunc("POST /api/library/ai-prompt", s.aiPrompt)
+	s.mux.HandleFunc("GET /api/bench-prompt", s.benchPrompt)
 	s.profileRoutes()
 }
 
@@ -321,6 +322,12 @@ func (s *Server) aiPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"prompt": lib.AIPrompt(o, s.profiles.Default().ByIDList())})
+}
+
+// benchPrompt returns the template for having an AI assistant write a whole
+// bench that Import bench accepts.
+func (s *Server) benchPrompt(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"prompt": bench.BenchPrompt(s.profiles.Default().ByIDList())})
 }
 
 func nonNil(s []string) []string {

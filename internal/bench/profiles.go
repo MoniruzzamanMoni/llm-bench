@@ -152,8 +152,11 @@ type CreateProfile struct {
 	From         string `json:"from"`
 	SystemPrompt string `json:"system_prompt"`
 	// StandardCategories starts the profile with the ten built-in categories.
-	StandardCategories bool   `json:"standard_categories"`
-	Bundle             []byte `json:"-"`
+	StandardCategories bool `json:"standard_categories"`
+	// SkipInvalid imports the bundle's valid tasks and leaves out the rest
+	// (each one is listed in the report), instead of refusing the bundle.
+	SkipInvalid bool   `json:"skip_invalid"`
+	Bundle      []byte `json:"-"`
 }
 
 // Create makes a new profile. It is built in a temporary folder and moved
@@ -224,7 +227,7 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 			}
 		}
 		if len(b.Tasks) > 0 {
-			r, err := lib.Import(c.Bundle, ImportOptions{})
+			r, err := lib.Import(c.Bundle, ImportOptions{SkipInvalid: c.SkipInvalid})
 			rep = &r
 			if err != nil {
 				cleanup()
