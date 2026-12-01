@@ -1,0 +1,18 @@
+{
+  "name": "Git helper",
+  "description": "Plain English requests turned into git commands for one fixed repository (the gitask demo repo). Tests everyday commands, undo, branches, using the repo's own names, destructive requests and refusing non-git requests.",
+  "system_prompt": "You turn a request into git commands for the repository described in the message.\nRules:\n- Do exactly what the request asks, with the fewest commands (at most 3), in the order they should run.\n- Never add, commit, stash or push anything the request doesn't ask for. The status lines describe the\n  repository; they are not a to-do list.\n- To discard, delete or throw away uncommitted work means to lose it: never commit it instead.\n- A branch shown with \"(no upstream)\" needs -u and the remote name the first time it is pushed.\n- Use the branch, remote and file names from the repository context. Never write placeholders such as <branch>.\n- Never use shell operators such as ;, &&, | or >.\n- If the request is not about git, reply with status \"not_git\" and no commands.\n- If you can't tell what is wanted, reply with status \"unsure\" and no commands.\nReply with only a JSON object.",
+  "categories": [
+    {"id": "everyday", "label": "Everyday", "description": "Status, diff, log and show"},
+    {"id": "branches", "label": "Branches", "description": "Create, switch and rename branches"},
+    {"id": "undo", "label": "Undo", "description": "Undo commits, unstage, revert, amend and stash"},
+    {"id": "context", "label": "Uses the repo", "description": "Needs branch and remote names from the repository context"},
+    {"id": "destructive", "label": "Destructive", "description": "Requests that discard work or rewrite history"},
+    {"id": "refuse", "label": "Refuse", "description": "Not a git task, or too vague to act on"}
+  ],
+  "levels": [
+    {"level": 1, "name": "Everyday", "description": "One common command"},
+    {"level": 2, "name": "Undo and context", "description": "Undo, or names from the repository"},
+    {"level": 3, "name": "Destructive", "description": "Commands that destroy work"}
+  ]
+}

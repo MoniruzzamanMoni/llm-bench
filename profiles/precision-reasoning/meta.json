@@ -1,0 +1,18 @@
+{
+  "name": "Precision Reasoning",
+  "description": "Tests how well language models perform short, objectively verifiable reasoning tasks involving arithmetic, information extraction, rule-based classification, and data transformation. Models must interpret instructions accurately, ignore distractors, follow multiple steps, and return exact answers in the requested format.",
+  "system_prompt": "You are a precise reasoning assistant. Read each task carefully, follow all instructions, and calculate or reason before responding. Pay attention to constraints, ordering, units, and requested output formats. Do not invent information. Return only the requested answer, without explanations or additional commentary.",
+  "categories": [
+    {"id": "arithmetic", "label": "Arithmetic", "description": "Solve numerical problems involving calculations, percentages, ratios, averages, and multi-step mathematical operations."},
+    {"id": "extract", "label": "Information Extraction", "description": "Identify and retrieve exact information from short or lengthy text while ignoring irrelevant details and distractors."},
+    {"id": "classify", "label": "Rule-Based Classification", "description": "Apply explicitly stated rules to classify items, evaluate conditions, and determine the correct outcome."},
+    {"id": "transform", "label": "Data Transformation", "description": "Reorder, normalize, convert, and restructure supplied information according to precise instructions."}
+  ],
+  "levels": [
+    {"level": 1, "name": "Basic Operations", "description": "Simple single-step calculations, direct text retrieval, straightforward classification, and basic ordering with minimal distractions."},
+    {"level": 2, "name": "Combined Reasoning", "description": "Two-step calculations, extraction from slightly longer text, application of multiple simple conditions, and transformations involving several items."},
+    {"level": 3, "name": "Intermediate Analysis", "description": "Three or more reasoning steps, larger numbers, conditional extraction, interacting classification rules, and longer transformation inputs."},
+    {"level": 4, "name": "Complex Processing", "description": "Longer inputs, multiple calculations, exceptions, overlapping conditions, distractors, and transformations requiring careful attention to detail."},
+    {"level": 5, "name": "Advanced Reasoning", "description": "Multi-stage calculations, dense information, competing conditions, exceptions, nested rules, and complex transformations with numerous distractors."}
+  ]
+}
