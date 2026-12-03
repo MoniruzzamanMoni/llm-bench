@@ -708,7 +708,10 @@ html.print-all .screen { display: flex; }
 .cv-body > *, .cv-head > * { flex-shrink: 0; }
 
 /* ---------- Home: the app's name, four numbers, the models that pass most ---------- */
-.cv-brand { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; color: var(--sel); }
+/* the logo: the mark keeps its own colours in both themes; the name follows the theme */
+.cv-brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.cv-brand .brand-mark { width: 26px; height: 26px; flex: none; }
+.cv-brand .brand-sub { font-weight: 500; color: var(--sel); }
 .stats { padding: 10px; gap: 4px; }
 .stat {
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px;
