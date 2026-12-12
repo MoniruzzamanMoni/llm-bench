@@ -28,5 +28,5 @@ llm-bench-report*.html
 .DS_Store
 
 # Claude Code: saved responses and personal settings
-/.claude/responses/
+**/.claude/responses/
 /.claude/settings.local.json
