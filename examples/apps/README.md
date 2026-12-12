@@ -1,6 +1,6 @@
 # Example apps: small jobs for a local model
 
-Three small command-line apps that run on a local model through Ollama. Each one follows the same idea: **the model
+Four small command-line apps that run on a local model through Ollama. Each one follows the same idea: **the model
 proposes, code guards.** Each also has a task set in llm-bench built from exactly the prompt the app sends, so
 llm-bench can pick the model for it.
 
@@ -9,10 +9,11 @@ llm-bench can pick the model for it.
 | `gitask.py` | Plain English → git commands | Allows only known subcommands, classifies the risk, never uses a shell, runs nothing until you approve it | `qwen2.5-coder:3b` |
 | `ask.py` | Ask a CSV file a question in plain English | Only one SELECT runs, on an in-memory copy; the SQL is always shown | `qwen2.5-coder:3b` |
 | `redact.py` | Clean text before pasting it into a cloud AI, and put the real values back afterwards | Keeps only items that appear word for word; a regex safety net; the mapping stays on your machine | `granite4.2:3b` |
+| `shellask.py` | Plain English → terminal commands on macOS, Linux or Windows, with follow-ups ("kill it") | Allows only listed commands joined by `\|`, never uses a shell on macOS and Linux, classifies the risk, writes the warning, runs nothing until you approve it | `qwen2.5-coder:3b` |
 
 The defaults come from spot checks on the demo inputs. Replace them with the picks from your llm-bench runs (see
 [Measure them with llm-bench](#measure-them-with-llm-bench)), either with `--model` or with the environment variables
-`GITASK_MODEL`, `ASK_MODEL` and `REDACT_MODEL`.
+`GITASK_MODEL`, `ASK_MODEL`, `REDACT_MODEL` and `SHELLASK_MODEL`.
 
 **Needs:**
 
@@ -20,6 +21,7 @@ The defaults come from spot checks on the demo inputs. Replace them with the pic
 - Ollama running, with the models pulled
 - For `redact.py` on the clipboard: macOS (`pbcopy` and `pbpaste`). With a file argument it works anywhere.
 - For `demo/git-demo.sh`: macOS, because it uses BSD `sed -i ''`.
+- For `shellask.py`: macOS or Linux, or Windows with PowerShell (5.1, which comes with Windows, or 7).
 
 ## Run the demos
 
@@ -88,6 +90,32 @@ python3 redact.py --restore demo/cloud-reply.txt
 - **The mapping** is kept in `~/.redact/last.json`, readable only by you.
 - **Short names:** "Priya" gets the same placeholder as "Priya Nair", so on restore it comes back as the full name.
 
+**`shellask`.** Start something on port 8080 in a second terminal first: `python3 -m http.server 8080`. Then:
+
+```sh
+python3 shellask.py "which process is using port 8080?"
+```
+
+Press Enter to run it. At **Next**, type `kill it`. The red warning names the process, read from the process table
+by code. Type `yes`, or press Enter to cancel. An empty **Next** ends the session.
+
+- **Follow-ups:** a session sends the last 3 steps with each request: the commands and their output, shortened to
+  30 lines each. That is how "kill it" or "delete them" knows the PIDs or files.
+- **What it runs:** only the commands on its list, which the prompt shows the model, joined by `|` at most. No `;`,
+  `&&`, redirection, variables, `sudo`, `xargs` or `find -exec`.
+  - On macOS and Linux nothing goes through a shell: code splits the command, expands `*` and `~` itself, and runs
+    each part of a pipe. The warning and the run use the same expanded list.
+  - On Windows the checked command goes to PowerShell (`-EncodedCommand`). `$`, `( )`, `{ }`, `;`, `&`, `@` and
+    curly quotes are refused, so filters use the simple form: `Where-Object Length -gt 100MB`.
+- **Risk:** as in `gitask`: Enter for read-only, `y` for changes, `yes` for destructive. The warning is written by
+  code: process names for `kill` and `Stop-Process`, what a `find … -delete` would remove (from the same search
+  without `-delete`), files `cp` or `mv` would overwrite.
+- **Never:** PID 0, 1 or a negative PID, `shellask` itself or the terminal running it, a name that matches more than
+  10 processes, and deleting or moving the disk's root, system folders, your home folder, or the working folder and
+  the folders above it.
+- **Options:** `--dir` picks the folder, `--once` answers one request and exits, `--dry-run` never runs anything,
+  `--timeout` stops a command after 60 s by default.
+
 ## Measure them with llm-bench
 
 The commands in this section run from the repo root, after `make build`.
@@ -96,7 +124,7 @@ The commands in this section run from the repo root, after `make build`.
 python3 examples/apps/make_tasks.py
 ```
 
-This writes `demo/tickets.csv` and `examples/profiles/{git-helper,ask,redact}.json`. They are already in the repo;
+This writes `demo/tickets.csv` and `examples/profiles/{git-helper,ask,redact,shell-helper}.json`. They are already in the repo;
 rerun it only after changing a prompt or a task.
 
 1. Import each bundle in the dashboard: **Tasks → New profile… → Import tasks from a file**.
@@ -106,6 +134,7 @@ rerun it only after changing a prompt or a task.
    ./llm-bench run -provider ollama -profile git-helper -models "qwen2.5-coder:3b,qwen3.5:4b,granite4.2:3b" -level all -think off -prompts plain,example -name "git-helper v1"
    ./llm-bench run -provider ollama -profile ask        -models "qwen2.5-coder:3b,qwen3.5:4b,granite4.2:3b" -level all -think off -prompts plain,example -name "ask v1"
    ./llm-bench run -provider ollama -profile redact     -models "granite4.2:3b,qwen3.5:4b,gemma4:e4b"       -level all -think off -prompts plain,example -name "redact v1"
+   ./llm-bench run -provider ollama -profile shell-helper -models "qwen2.5-coder:3b,qwen3.5:4b,granite4.2:3b" -level all -think off -prompts plain,example -name "shell-helper v1"
    ```
 
 3. Re-score the `ask` run by running its SQL:
@@ -119,7 +148,7 @@ rerun it only after changing a prompt or a task.
    rewrites the scores in the run file. Reload the dashboard to see them.
 
 **Same prompt in the app and the bench.** The apps send the same system prompt and the same user message the tasks
-use (both come from `prompts.py`). `gitask` and `redact` add one fixed worked example, in the format of llm-bench's
+use (both come from `prompts.py`). `gitask`, `redact` and `shellask` add one fixed worked example, in the format of llm-bench's
 "example" variant; `ask` sends none unless asked. In spot checks the example helped the small models a lot:
 
 - `granite4.2:3b` found all 8 items in the demo email instead of 4.
@@ -140,8 +169,8 @@ calls take 20–100 s instead of 2–5 s. The apps send `think: false`, which is
 |---|---|
 | `local_llm.py` | Ollama client over `urllib` (JSON schema in `format`, `think: false`, one retry on bad JSON) |
 | `prompts.py` | System prompts, message builders, schemas and worked examples, shared with `make_tasks.py` |
-| `gitask.py`, `ask.py`, `redact.py` | The apps |
-| `make_tasks.py` | Generates `demo/tickets.csv` and the three task bundles; answer keys are computed, and the demo facts are asserted |
+| `gitask.py`, `ask.py`, `redact.py`, `shellask.py` | The apps |
+| `make_tasks.py` | Generates `demo/tickets.csv` and the four task bundles; answer keys are computed, and the demo facts are asserted |
 | `score_sql.py` | Re-scores an `ask` run by running each SQL answer |
 | `test_apps.py` | Offline tests: `python3 -m unittest discover -s examples/apps -p 'test_*.py'` |
 | `demo/` | `git-demo.sh`, `tickets.csv`, `escalation.txt` and `cloud-reply.txt`; all synthetic, `example.com` addresses only |

@@ -5,8 +5,11 @@
 """
 import hashlib
 import os
+import shlex
+import shutil
 import sqlite3
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,6 +18,7 @@ import ask  # noqa: E402
 import gitask  # noqa: E402
 import redact  # noqa: E402
 import score_sql  # noqa: E402
+import shellask  # noqa: E402
 
 TICKETS = os.path.join(HERE, "demo", "tickets.csv")
 DEMO_BRANCHES = ["feature/rate-limits", "fix/login-timeout", "main"]
@@ -66,6 +70,219 @@ class GitaskTest(unittest.TestCase):
         self.assertEqual(checkout, ["discards uncommitted changes in app.py"])  # the staged file survives
         hard = gitask.consequences(gitask.parse_command("git reset --hard"), staged, "feature/rate-limits")
         self.assertEqual(hard, ["discards uncommitted changes in app.py, rate_limits.py"])
+
+
+def sh_facts(cwd, os_key="macos", home=None, processes=None, run=None):
+    return shellask.Facts(os_key, cwd, home=home or "/Users/sam", pid=999, ppid=998,
+                          processes=processes or (lambda: {4242: "node server.js", 5120: "node api.js"}),
+                          run=run or (lambda argv: (1, "")))
+
+
+def guard(cmd, os_key, facts):
+    """The app's checks on a command as written (no wildcard expansion): its risk level, or Refused."""
+    if os_key == "windows":
+        return shellask.check_ps(shellask.parse_ps(cmd), facts).level
+    stages = shellask.parse_posix(cmd, os_key)
+    return shellask.check_posix([[t.text for t in st] for st in stages], facts).level
+
+
+class ShellaskTest(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.dir = os.path.join(self.home, "shop")
+        os.makedirs(os.path.join(self.dir, "build"))
+        os.makedirs(os.path.join(self.dir, "sub"))
+        for name in ["a.tmp", "b.tmp", "sub/c.tmp", "existing.txt", "build/x.js"]:
+            with open(os.path.join(self.dir, name), "w") as f:
+                f.write("x")
+        self.facts = sh_facts(self.dir, home=self.home)
+
+    def tearDown(self):
+        shutil.rmtree(self.home)
+
+    def plan(self, cmd, facts=None):
+        return shellask.plan(cmd, facts or self.facts)
+
+    def test_refuses_unsafe_posix(self):
+        for cmd in ["ls; rm -rf ~", "ls && rm x", "ls || true", "cat a > b", "cat < a", "ls &", "echo $(whoami)",
+                    "echo `id`", 'echo "$HOME"', "echo $HOME", "sudo rm a.tmp", "cd /tmp", "xargs kill",
+                    "lsof -ti :3000 | xargs kill", "find . -name x -exec rm {} +", "find . -fprint out",
+                    "/bin/rm a.tmp", "./run.sh", "bash -c ls", "awk 1 existing.txt", "sed -i s/a/b/ existing.txt",
+                    "env rm a.tmp", "open existing.txt", "git status", "tail -f existing.txt",
+                    "ping example.com", "curl -o x http://a", "curl -d x=1 http://a", "curl -X POST http://a",
+                    "sort -o out existing.txt", "uniq existing.txt out", "date 0101", "hostname newname",
+                    "kill 1", "kill 0", "kill -9 -1", "kill 999", "kill 998", "kill %1", "kill node",
+                    "pkill -u sam", "killall", "ls | | wc", "ls |", "", "echo \u201chi\u201d", "ls\nrm x",
+                    "ls ~root", "ls (x)", "ls # comment", "rm *.nope", "dd if=/dev/zero of=x", "shutdown -h now",
+                    "netstat -w 1", "lsof -r 1 -i :80", "top", "zip -T -TT 'sh -c x' out.zip existing.txt",
+                    "killall -m .", "killall -r node", "killall -I Node", "curl --stderr x http://a",
+                    "curl --libcurl x http://a", "curl -sSo x http://a", "curl file:///etc/passwd",
+                    "curl -K cfg http://a"]:
+            with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
+                self.plan(cmd)
+
+    def test_tokenizer_matches_shlex(self):
+        for cmd in ["ls -la", "grep 'a b' existing.txt", 'grep "x y" f', "echo a\\ b", "ps aux",
+                    "lsof -nP -iTCP:8080 -sTCP:LISTEN", "find . -name 'x y'", 'echo "a\\"b"', "echo 'it'\\''s'"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual([t.text for t in shellask.tokenize_posix(cmd)[0]], shlex.split(cmd))
+
+    def test_quotes_and_pipes(self):
+        stages = shellask.tokenize_posix('grep "a|b" f | wc -l')
+        self.assertEqual([[t.text for t in st] for st in stages], [["grep", "a|b", "f"], ["wc", "-l"]])
+        self.assertEqual(self.plan("echo 'costs $5; or > that'").argv, [["echo", "costs $5; or > that"]])
+
+    def test_wildcards_and_home_expand_in_code(self):
+        p = self.plan("rm *.tmp")
+        self.assertEqual(p.argv, [["rm", "a.tmp", "b.tmp"]])  # not sub/c.tmp, as in sh
+        self.assertEqual(p.shown, "rm a.tmp b.tmp")
+        self.assertIn("a.tmp, b.tmp", p.notes[0])
+        self.assertEqual(self.plan("find . -name '*.tmp'").argv, [["find", ".", "-name", "*.tmp"]])
+        self.assertEqual(self.plan("ls ~/shop").argv, [["ls", os.path.join(self.home, "shop")]])
+
+    def test_classes(self):
+        R, C, D = shellask.READ, shellask.CHANGE, shellask.DESTRUCTIVE
+        cases = {
+            "ls -la": R, "ps aux | grep node": R, "lsof -i :8080": R, "df -h": R, "du -sh build": R,
+            "kill -0 4242": R, "kill -l": R, "find . -name '*.log'": R, "curl -sI http://localhost:8080": R,
+            "ping -c 3 example.com": R, "curl -fsSL https://example.com": R,
+            "curl -H 'Accept: text/html' -m 5 http://localhost:8080": R, "curl -m5 --max-time=5 http://a": R, "date +%F": R, "date -Iseconds": R, "tail -n 20 existing.txt": R,
+            "mkdir logs": C, "touch notes.txt": C, "cp existing.txt copy.txt": C, "mv a.tmp renamed.tmp": C,
+            "chmod +x existing.txt": C, "cp -n a.tmp existing.txt": C, "cp a.tmp build": C,
+            "cp a.tmp existing.txt": D, "mv a.tmp existing.txt": D, "rm a.tmp": D, "rm -rf build": D,
+            "kill 4242": D, "kill -9 4242 5120": D, "chmod -R 755 build": D, "find . -name '*.tmp' -delete": D,
+        }
+        for cmd, want in cases.items():
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.plan(cmd).level, want)
+
+    def test_warnings_are_written_by_code(self):
+        kill = self.plan("kill -9 4242 777")
+        self.assertEqual(kill.notes[0], "stops PID 4242: node server.js")
+        self.assertIn("777: no such process", kill.notes[1])
+        self.assertIn("forced", kill.notes[2])
+        self.assertEqual(self.plan("rm -rf build").notes, ["deletes build (folder, 1 files)"])
+        self.assertEqual(self.plan("cp a.tmp existing.txt").notes, ["overwrites existing.txt"])
+
+    def test_find_delete_previews_with_the_real_find(self):
+        facts = shellask.Facts("macos", self.dir, home=self.home, pid=999, ppid=998, processes=lambda: {})
+        notes = self.plan("find . -name '*.tmp' -delete", facts).notes
+        self.assertTrue(notes[0].startswith("deletes 3 items: "))
+        self.assertEqual(sorted(notes[0][len("deletes 3 items: "):].split(", ")),
+                         ["./a.tmp", "./b.tmp", "./sub/c.tmp"])
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "a.tmp")))  # the preview deleted nothing
+
+    def test_name_patterns_are_checked_against_the_process_table(self):
+        seen = []
+
+        def pgrep(out):
+            def run(argv):
+                seen.append(argv)
+                return 0, out
+            return run
+        two = self.plan("pkill -9 node", sh_facts(self.dir, run=pgrep("4242 node\n5120 node\n")))
+        self.assertEqual(two.notes[0], "stops 2 processes: 4242 node, 5120 node")
+        self.assertEqual(seen[-1], ["pgrep", "-l", "node"])  # the signal isn't passed to pgrep
+        self.plan("killall node", sh_facts(self.dir, run=pgrep("4242 node\n")))
+        self.assertEqual(seen[-1], ["pgrep", "-l", "-x", "node"])
+        for out in ["999 python3\n", "998 zsh\n", "".join(f"{p} node\n" for p in range(2000, 2020))]:
+            with self.subTest(out=out), self.assertRaises(shellask.Refused):
+                self.plan("pkill python3", sh_facts(self.dir, run=pgrep(out)))
+
+    def test_protected_paths(self):
+        for cmd in ["rm -rf /", "rm -rf ~", "rm -rf .", "rm -rf ..", "rm -rf /usr", "rm -rf /tmp", "rmdir ..",
+                    "chmod -R 777 ..", "mv . elsewhere", "find . -delete", "find ~ -delete",
+                    "find / -name x -delete", "find .. -maxdepth 1 -delete"]:
+            with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
+                self.plan(cmd)
+        for cmd in ["find ~ -name '*.tmp' -delete", "find .. -name '*.tmp' -delete", "rm -rf sub"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.plan(cmd, sh_facts(self.dir, home=self.home, run=lambda a: (0, ""))).level,
+                                 shellask.DESTRUCTIVE)
+
+    def test_platform_tools(self):
+        self.assertEqual(guard("ss -ltnp", "linux", self.facts), shellask.READ)
+        for cmd in ["ss -K dst 10.0.0.1", "ss --diag=x"]:
+            with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
+                guard(cmd, "linux", self.facts)
+        with self.assertRaises(shellask.Refused):
+            guard("ss -ltnp", "macos", self.facts)
+        with self.assertRaises(shellask.Refused):
+            guard("sw_vers", "linux", self.facts)
+
+    @unittest.skipIf(os.name == "nt", "POSIX pipelines")
+    def test_pipeline_runner(self):
+        self.assertEqual(shellask.run_posix([["yes"], ["head", "-n", "2"]], self.dir, 5), (0, "y\ny\n"))
+        code, out = shellask.run_posix([["sleep", "5"]], self.dir, 0.3)
+        self.assertEqual((code, out), (124, "(stopped after 0.3 s)\n"))
+        self.assertEqual(shellask.run_posix([["no-such-program-xyz"]], self.dir, 5)[0], 127)
+        code, out = shellask.run_posix([["ls", "no-such-file"], ["wc", "-l"]], self.dir, 5)
+        self.assertIn("no-such-file", out)  # an earlier stage's errors are shown too
+        cap, shellask.MAX_OUTPUT = shellask.MAX_OUTPUT, 200_000
+        try:
+            code, out = shellask.run_posix([["yes"]], self.dir, 10)
+        finally:
+            shellask.MAX_OUTPUT = cap
+        self.assertEqual(code, 125)
+        self.assertTrue(out.endswith("MB of output)\n"))
+
+    def test_powershell_refuses(self):
+        facts = sh_facts(self.dir, "windows", home=self.home,
+                         processes=lambda: {7316: "node.exe", 999: "python.exe"})
+        for cmd in ["Get-Process; Remove-Item x", "Get-Process | ForEach-Object { $_.Kill() }",
+                    "Invoke-Expression x", "iex x", "Start-Process calc", "ii x", "Remove-Item $HOME",
+                    "Get-Process -Id (Get-NetTCPConnection).OwningProcess", "Get-ChildItem *.log | Remove-Item",
+                    "Get-Process | Stop-Process", "Get-Process \u201cnode\u201d", "Remove-Item \u2013Recurse x",
+                    "Get-Process 'a|b'", "cmd /c del x", "pwsh -c x", "Get-Content log -Wait", "ping -t host",
+                    "Set-Location C:\\", "cd ..", "Remove-Item -Rec build", "Get-Process @a", "Get-Process > x",
+                    "Get-Process & calc", "Get-Process `n", "Get-Process #x", "Stop-Process -Name python",
+                    "Stop-Process -Id 999", "Stop-Process -Id 1", "Stop-Process", "taskkill /FI x", "curl x",
+                    "'Get-Process'", "Get-Process --% x", "[IO.File]::Delete x", "% x", "sc stop x",
+                    "Get-Process ||", "Get-Process |", "Remove-Item ~ -Recurse -Force", "Remove-Item ~\\",
+                    "Remove-Item HKCU:\\Software\\x -Recurse", "Remove-Item Env:\\PATH", "Clear-Content Cert:\\x",
+                    "Move-Item ~ C:\\x"]:
+            with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
+                guard(cmd, "windows", facts)
+
+    def test_powershell_classes(self):
+        facts = sh_facts(self.dir, "windows", processes=lambda: {7316: "node.exe", 9184: "node.exe"})
+        R, C, D = shellask.READ, shellask.CHANGE, shellask.DESTRUCTIVE
+        cases = {
+            "Get-Process": R, "ls": R, "Get-NetTCPConnection -LocalPort 8080 | Select-Object OwningProcess": R,
+            "Get-ChildItem -Recurse -File | Where-Object Length -gt 100MB": R, "netstat -ano | findstr :8080": R,
+            'tasklist /FI "IMAGENAME eq node.exe"': R, "Get-Content logs\\app.log -Tail 20": R, "where.exe git": R,
+            "New-Item -ItemType Directory logs": C, "mkdir logs": C, "Copy-Item a.tmp new.tmp": C,
+            "Get-Process | Out-File procs.txt": C, "ipconfig /flushdns": C,
+            "Copy-Item a.tmp existing.txt": D, "Set-Content existing.txt x": D, "Remove-Item build -Recurse -Force": D,
+            "Remove-Item -Recurse -Force build": D, "rm a.tmp,b.tmp": D, "Stop-Process -Id 7316": D,
+            "kill 7316": D, "Stop-Process -Name node -Force": D, "taskkill /PID 7316 /F": D, "Stop-Service Spooler": D,
+        }
+        for cmd, want in cases.items():
+            with self.subTest(cmd=cmd):
+                self.assertEqual(guard(cmd, "windows", facts), want)
+        notes = shellask.check_ps(shellask.parse_ps("Stop-Process -Name node"), facts).notes
+        self.assertEqual(notes, ["stops 2 processes: 7316 node.exe, 9184 node.exe"])
+        notes = shellask.check_ps(shellask.parse_ps("rm a.tmp,b.tmp"), facts).notes
+        self.assertEqual(notes, ["deletes a.tmp, b.tmp"])
+
+    def test_follow_up_prompt(self):
+        import prompts
+        steps = [("Which processes use port 3000?", [("lsof -i :3000", 0, "node 5120 sam\nnode 5133 sam")])]
+        msg = prompts.shell_prompt("macOS 15", "POSIX sh", "/x", ["lsof", "kill"], steps, "Kill the pids.", "macos")
+        self.assertEqual(msg.count("Previous steps"), 1)  # the worked example gets the computer, not the steps
+        self.assertIn("    node 5133 sam", msg)
+        self.assertTrue(msg.endswith('and "explanation" (one short sentence).'))
+        self.assertIn("Request: Kill the pids.", msg)
+        long = "\n".join(str(i) for i in range(100))
+        self.assertEqual(shellask.shorten(long).split("\n")[-1], "(70 more lines not shown)")
+
+    def test_prompt_offers_only_what_the_guard_allows(self):
+        for os_key in ("macos", "linux"):
+            for name in shellask.allowed_commands(os_key, None):
+                shellask.parse_posix(name, os_key)
+        for name in shellask.allowed_commands("windows", None):
+            shellask.parse_ps(name)
+        self.assertNotIn("ss", shellask.allowed_commands("macos", None))
 
 
 class AskTest(unittest.TestCase):
@@ -212,6 +429,23 @@ class BundleTest(unittest.TestCase):
         for t in asks["tasks"]:
             self.assertEqual(t["example"]["answer"], prompts.ask_example_answer("tickets"))
             self.assertIn("Question: " + prompts.ASK_EXAMPLE_QUESTION, t["example"]["prompt"])
+        shell = self.load("shell-helper.json")
+        self.assertEqual(shell["profile"]["system_prompt"], prompts.SHELL_SYSTEM)
+        answers = {a for _, a in prompts.SHELL_EXAMPLES.values()}
+        for t in shell["tasks"]:
+            self.assertIn(t["example"]["answer"], answers)
+            self.assertNotIn("Previous steps", t["example"]["prompt"])
+
+    def test_shell_answers_pass_the_apps_guard(self):
+        """Every right answer in shell-helper is a command shellask would run."""
+        import make_tasks
+        with tempfile.TemporaryDirectory() as d:
+            for tid, _, _, os_key, _, _, gold, _, _, right, _ in make_tasks.SH_TASKS:
+                facts = sh_facts(d, os_key, processes=lambda: {}, run=lambda argv: (1, ""))
+                for cmds in [gold] + right:
+                    for cmd in cmds:
+                        with self.subTest(task=tid, cmd=cmd):
+                            guard(cmd, os_key, facts)
 
 
 if __name__ == "__main__":

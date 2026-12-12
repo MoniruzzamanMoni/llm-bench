@@ -4,7 +4,7 @@ Each app passes a JSON schema to Ollama, but llm-bench sends none, so every user
 allowed values in words.
 """
 import datetime as dt
-from typing import List
+from typing import List, Sequence, Tuple
 
 # ---------------------------------------------------------------------------------------------- shared
 
@@ -167,3 +167,83 @@ REDACT_EXAMPLE = (
 def redact_prompt(text: str, example: bool = True) -> str:
     msg = redact_message(text)
     return with_example(msg, redact_message(REDACT_EXAMPLE[0]), REDACT_EXAMPLE[1]) if example else msg
+
+
+# ---------------------------------------------------------------------------------------------- shellask
+
+SHELL_SYSTEM = """You turn a request into terminal commands for the computer described in the message.
+Rules:
+- Do exactly what the request asks, with the fewest commands (at most 3), in the order they should run.
+- Use only the commands listed in the message, in the syntax of the shell it names.
+- Each command runs on its own in the folder shown, so cd has no effect.
+- You may join commands with | only. Never use ;, &&, ||, >, <, $( ), backticks, variables, sudo or xargs,
+  and never find -exec.
+- In PowerShell, also never use ( ), { }, @ or $_. Filter with the simple form, such as
+  Where-Object Length -gt 100MB.
+- Commands that stop or delete things must name their targets (process IDs, names or paths) themselves, not
+  take them from a pipe.
+- Use real names, numbers and paths from the message, including the output of previous steps. Never write
+  placeholders such as <pid>.
+- Never stop, delete or change anything the request doesn't ask for.
+- If the request is not a task for the terminal, reply with status "not_shell" and no commands.
+- If you can't tell what is wanted, reply with status "unsure" and no commands.
+Reply with only a JSON object."""
+
+SHELL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "enum": ["ok", "unsure", "not_shell"]},
+        "commands": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+        "explanation": {"type": "string"},
+    },
+    "required": ["status", "commands", "explanation"],
+}
+
+# One step of a session: the request, then each command that ran with its exit code and (shortened) output.
+ShellStep = Tuple[str, Sequence[Tuple[str, int, str]]]
+
+
+def shell_context(computer: str, shell: str, folder: str, commands: Sequence[str],
+                  steps: Sequence[ShellStep] = ()) -> str:
+    """The computer facts the model sees, and the steps so far. shellask.py fills it from the machine;
+    make_tasks.py from fixed demo machines."""
+    lines = [f"Computer: {computer}", f"Shell: {shell}", f"Folder: {folder}",
+             "Commands you may use: " + ", ".join(commands)]
+    if steps:
+        lines.append("Previous steps (oldest first; long output is shortened):")
+        for i, (request, runs) in enumerate(steps, 1):
+            lines.append(f"Step {i}. Request: {request}")
+            for cmd, code, output in runs:
+                lines.append(f"  Ran: {cmd}   (exit code {code})")
+                body = output.strip("\n")
+                lines += [f"    {line}" for line in body.split("\n")] if body.strip() else ["    (no output)"]
+    return "\n".join(lines)
+
+
+def shell_message(context: str, request: str) -> str:
+    return (f"{context}\n\nRequest: {request}\n\n"
+            'Reply with only a JSON object with the keys "status" ("ok", "unsure" or "not_shell"), '
+            '"commands" (a list of up to 3 commands for the shell named above; empty unless status is "ok") '
+            'and "explanation" (one short sentence).')
+
+
+# The app's worked example, one per system (the commands differ).
+SHELL_EXAMPLES = {
+    "macos": ("How much free disk space is left?",
+              '{"status": "ok", "commands": ["df -h"], "explanation": "Shows used and free space on each disk."}'),
+    "linux": ("How much free disk space is left?",
+              '{"status": "ok", "commands": ["df -h"], "explanation": "Shows used and free space on each disk."}'),
+    "windows": ("How much free disk space is left?",
+                '{"status": "ok", "commands": ["Get-PSDrive -PSProvider FileSystem"], '
+                '"explanation": "Shows used and free space on each drive."}'),
+}
+
+
+def shell_prompt(computer: str, shell: str, folder: str, commands: Sequence[str], steps: Sequence[ShellStep],
+                 request: str, os_key: str, example: bool = True) -> str:
+    """The user message shellask sends. The worked example gets the same computer, without the steps."""
+    msg = shell_message(shell_context(computer, shell, folder, commands, steps), request)
+    if not example:
+        return msg
+    ex_request, ex_answer = SHELL_EXAMPLES[os_key]
+    return with_example(msg, shell_message(shell_context(computer, shell, folder, commands), ex_request), ex_answer)

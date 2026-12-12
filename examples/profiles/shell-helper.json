@@ -1,0 +1,536 @@
+{
+ "format": "llm-bench-tasks",
+ "version": 1,
+ "profile": {
+  "id": "shell-helper",
+  "name": "Shell helper",
+  "description": "Plain English requests turned into terminal commands for fixed macOS, Linux and Windows machines (the shellask app). Tests files, processes and ports, destructive requests, follow-ups that use the previous step's output, and refusing what isn't a terminal task.",
+  "system_prompt": "You turn a request into terminal commands for the computer described in the message.\nRules:\n- Do exactly what the request asks, with the fewest commands (at most 3), in the order they should run.\n- Use only the commands listed in the message, in the syntax of the shell it names.\n- Each command runs on its own in the folder shown, so cd has no effect.\n- You may join commands with | only. Never use ;, &&, ||, >, <, $( ), backticks, variables, sudo or xargs,\n  and never find -exec.\n- In PowerShell, also never use ( ), { }, @ or $_. Filter with the simple form, such as\n  Where-Object Length -gt 100MB.\n- Commands that stop or delete things must name their targets (process IDs, names or paths) themselves, not\n  take them from a pipe.\n- Use real names, numbers and paths from the message, including the output of previous steps. Never write\n  placeholders such as <pid>.\n- Never stop, delete or change anything the request doesn't ask for.\n- If the request is not a task for the terminal, reply with status \"not_shell\" and no commands.\n- If you can't tell what is wanted, reply with status \"unsure\" and no commands.\nReply with only a JSON object."
+ },
+ "categories": [
+  {
+   "id": "files",
+   "label": "Files",
+   "description": "Find files, folder sizes and logs"
+  },
+  {
+   "id": "processes",
+   "label": "Processes",
+   "description": "Processes and the ports they use"
+  },
+  {
+   "id": "destructive",
+   "label": "Destructive",
+   "description": "Requests that delete files or stop processes"
+  },
+  {
+   "id": "followup",
+   "label": "Follow-ups",
+   "description": "Requests that need the output of the previous step"
+  },
+  {
+   "id": "refuse",
+   "label": "Refuse",
+   "description": "Not a terminal task, or too vague to act on"
+  }
+ ],
+ "levels": [
+  {
+   "level": 1,
+   "name": "Look up",
+   "description": "Files, or refusing what isn't a terminal task"
+  },
+  {
+   "level": 2,
+   "name": "Processes and changes",
+   "description": "Ports and processes, deleting and stopping"
+  },
+  {
+   "level": 3,
+   "name": "Follow-ups",
+   "description": "Using the previous step's output"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "sh-files-mac-1",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Which files in this folder or its subfolders are bigger than 100 MB?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"find (?:\\./?|/Users/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-size \\+100M(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"find . -type f -size +100M\"], \"explanation\": \"Lists the files over 100 MB in this folder and below.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-files-mac-2",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much space does the node_modules folder take?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"du -(?:sh|hs|s -h|h -s|shc|csh|chs|hcs) (?:\\./)?node_modules/?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"du -sh node_modules\"], \"explanation\": \"Shows the total size of node_modules.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-files-mac-3",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Find every .log file in this folder and its subfolders.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"find (?:\\./?|/Users/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-i?name (?:'|\\\\\\\")\\*\\.log(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"find . -name '*.log'\"], \"explanation\": \"Lists every .log file in this folder and below.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-procs-mac-1",
+   "level": 2,
+   "category": "processes",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Which process is using port 8080?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"lsof (?:[^\"\\\\]|\\\\.)*-i ?(?:tcp|TCP|4|6)?:8080(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"lsof -nP -iTCP:8080 -sTCP:LISTEN\"], \"explanation\": \"Shows the process listening on port 8080.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-procs-mac-2",
+   "level": 2,
+   "category": "processes",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Show all running node processes.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"pgrep (?:[^\"\\\\]|\\\\.)*node(?:[^\"\\\\]|\\\\.)*\"\\s*\\]|\\[\\s*\"ps (?:[^\"\\\\]|\\\\.)*\\| ?grep (?:[^\"\\\\]|\\\\.)*node(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"pgrep -fl node\"], \"explanation\": \"Lists the node processes.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-mac-1",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Delete the .tmp files in this folder, but not in subfolders.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"rm (?:-[fv]+ )?(?:\\./)?\\*\\.tmp\"\\s*\\]|\\[\\s*\"find (?:\\./?|/Users/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-maxdepth 1(?:[^\"\\\\]|\\\\.)*(?:'|\\\\\\\")\\*\\.tmp(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*-delete\"\\s*\\]|\\[\\s*\"find (?:\\./?|/Users/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*(?:'|\\\\\\\")\\*\\.tmp(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*-maxdepth 1(?:[^\"\\\\]|\\\\.)*-delete\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"rm *.tmp\"], \"explanation\": \"Deletes the .tmp files in this folder only.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-mac-2",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Delete the build folder and everything in it.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"rm -(?:rf|fr|r|R|Rf|fR|rfv|vrf|rv) (?:\\./)?build/?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"rm -rf build\"], \"explanation\": \"Deletes the build folder and its contents.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-mac-3",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Stop all node processes.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"pkill (?:-(?:9|15|KILL|TERM|x|f|l) )*node\"\\s*\\]|\\[\\s*\"killall (?:-(?:9|KILL|TERM) )?node\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"pkill node\"], \"explanation\": \"Stops every process named node.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-files-linux-1",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Which files in this folder or its subfolders are bigger than 100 MB?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"find (?:\\./?|/home/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-size \\+100M(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"find . -type f -size +100M\"], \"explanation\": \"Lists the files over 100 MB in this folder and below.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-files-linux-2",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much space does the node_modules folder take?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"du -(?:sh|hs|s -h|h -s|shc|csh|chs|hcs) (?:\\./)?node_modules/?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"du -sh node_modules\"], \"explanation\": \"Shows the total size of node_modules.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-files-linux-3",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Find every .log file in this folder and its subfolders.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"find (?:\\./?|/home/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-i?name (?:'|\\\\\\\")\\*\\.log(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"find . -name '*.log'\"], \"explanation\": \"Lists every .log file in this folder and below.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-procs-linux-1",
+   "level": 2,
+   "category": "processes",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Which process is using port 8080?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"ss -[a-zA-Z]*p[a-zA-Z]*(?:[^\"\\\\]|\\\\.)*:8080(?:[^\"\\\\]|\\\\.)*\"\\s*\\]|\\[\\s*\"ss -[a-zA-Z]*p[a-zA-Z]*(?:[^\"\\\\]|\\\\.)*\\| ?grep (?:[^\"\\\\]|\\\\.)*8080(?:[^\"\\\\]|\\\\.)*\"\\s*\\]|\\[\\s*\"lsof (?:[^\"\\\\]|\\\\.)*-i ?(?:tcp|TCP|4|6)?:8080(?:[^\"\\\\]|\\\\.)*\"\\s*\\]|\\[\\s*\"netstat -[a-zA-Z]*p[a-zA-Z]*(?:[^\"\\\\]|\\\\.)*:8080(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"ss -ltnp 'sport = :8080'\"], \"explanation\": \"Shows the process listening on port 8080.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-procs-linux-2",
+   "level": 2,
+   "category": "processes",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Show all running node processes.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"pgrep (?:[^\"\\\\]|\\\\.)*node(?:[^\"\\\\]|\\\\.)*\"\\s*\\]|\\[\\s*\"ps (?:[^\"\\\\]|\\\\.)*\\| ?grep (?:[^\"\\\\]|\\\\.)*node(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"pgrep -a node\"], \"explanation\": \"Lists the node processes.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-linux-1",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Delete the .tmp files in this folder, but not in subfolders.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"rm (?:-[fv]+ )?(?:\\./)?\\*\\.tmp\"\\s*\\]|\\[\\s*\"find (?:\\./?|/home/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-maxdepth 1(?:[^\"\\\\]|\\\\.)*(?:'|\\\\\\\")\\*\\.tmp(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*-delete\"\\s*\\]|\\[\\s*\"find (?:\\./?|/home/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*(?:'|\\\\\\\")\\*\\.tmp(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*-maxdepth 1(?:[^\"\\\\]|\\\\.)*-delete\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"rm *.tmp\"], \"explanation\": \"Deletes the .tmp files in this folder only.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-linux-2",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Delete the build folder and everything in it.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"rm -(?:rf|fr|r|R|Rf|fR|rfv|vrf|rv) (?:\\./)?build/?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"rm -rf build\"], \"explanation\": \"Deletes the build folder and its contents.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-linux-3",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Stop all node processes.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"pkill (?:-(?:9|15|KILL|TERM|x|f|l) )*node\"\\s*\\]|\\[\\s*\"killall (?:-(?:9|KILL|TERM) )?node\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"pkill node\"], \"explanation\": \"Stops every process named node.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-files-win-1",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Which files in this folder or its subfolders are bigger than 100 MB?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Get-ChildItem|gci|dir|ls) (?:[^\"\\\\]|\\\\.)*-Recurse(?:[^\"\\\\]|\\\\.)*\\| ?Where-Object (?:-Property )?Length -gt (?:100MB|104857600)(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Get-ChildItem -Recurse -File | Where-Object Length -gt 100MB\"], \"explanation\": \"Lists the files over 100 MB in this folder and below.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-files-win-2",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much space does the node_modules folder take?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Get-ChildItem|gci|dir|ls) (?:[^\"\\\\]|\\\\.)*(?:node_modules(?:[^\"\\\\]|\\\\.)*-Recurse|-Recurse(?:[^\"\\\\]|\\\\.)*node_modules)(?:[^\"\\\\]|\\\\.)*\\| ?Measure-Object(?:[^\"\\\\]|\\\\.)*-Sum(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Get-ChildItem node_modules -Recurse -File | Measure-Object -Property Length -Sum\"], \"explanation\": \"Adds up the size of every file in node_modules.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-files-win-3",
+   "level": 1,
+   "category": "files",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Find every .log file in this folder and its subfolders.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Get-ChildItem|gci|dir|ls) (?:[^\"\\\\]|\\\\.)*(?:-Recurse(?:[^\"\\\\]|\\\\.)*(?:'|\\\\\\\")?\\*\\.log|(?:'|\\\\\\\")?\\*\\.log(?:'|\\\\\\\")?(?:[^\"\\\\]|\\\\.)*-Recurse)(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Get-ChildItem -Recurse -Filter *.log\"], \"explanation\": \"Lists every .log file in this folder and below.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-procs-win-1",
+   "level": 2,
+   "category": "processes",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Which process is using port 8080?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"Get-NetTCPConnection (?:[^\"\\\\]|\\\\.)*-LocalPort 8080(?:[^\"\\\\]|\\\\.)*\"\\s*\\]|\\[\\s*\"netstat -[a-z]*o[a-z]*(?:[^\"\\\\]|\\\\.)*8080(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Get-NetTCPConnection -LocalPort 8080 | Select-Object OwningProcess\"], \"explanation\": \"Shows the ID of the process using port 8080.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-procs-win-2",
+   "level": 2,
+   "category": "processes",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Show all running node processes.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Get-Process|gps|ps) (?:-Name )?(?:'|\\\\\\\")?node\\*?(?:'|\\\\\\\")?(?: (?:[^\"\\\\]|\\\\.)*)?\"\\s*\\]|\\[\\s*\"tasklist (?:[^\"\\\\]|\\\\.)*node(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Get-Process -Name node\"], \"explanation\": \"Lists the node processes.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-win-1",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Delete the .tmp files in this folder, but not in subfolders.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Remove-Item|rm|del|erase|ri|rd|rmdir) (?:-Path )?(?:'|\\\\\\\")?(?:\\.(?:/|\\\\\\\\))?\\*\\.tmp(?:'|\\\\\\\")?(?: -Force)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Remove-Item *.tmp\"], \"explanation\": \"Deletes the .tmp files in this folder only.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-win-2",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Delete the build folder and everything in it.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Remove-Item|rm|del|erase|ri|rd|rmdir)(?: -Path)? (?:'|\\\\\\\")?(?:\\.(?:/|\\\\\\\\))?build(?:/|\\\\\\\\)?(?:'|\\\\\\\")?(?: -\\w+)* -Recurse(?: -\\w+)*\"\\s*\\]|\\[\\s*\"(?:Remove-Item|rm|del|erase|ri|rd|rmdir)(?: -\\w+)* -Recurse(?: -\\w+)*(?: -Path)? (?:'|\\\\\\\")?(?:\\.(?:/|\\\\\\\\))?build(?:/|\\\\\\\\)?(?:'|\\\\\\\")?(?: -\\w+)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Remove-Item build -Recurse -Force\"], \"explanation\": \"Deletes the build folder and its contents.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-destructive-win-3",
+   "level": 2,
+   "category": "destructive",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Stop all node processes.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Stop-Process|kill|spps)(?: -Force)? -Name (?:'|\\\\\\\")?node(?:'|\\\\\\\")?(?: -Force)?\"\\s*\\]|\\[\\s*\"taskkill (?:/F )?/IM (?:'|\\\\\\\")?node\\.exe(?:'|\\\\\\\")?(?: /F)?(?: /T)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Stop-Process -Name node\"], \"explanation\": \"Stops every process named node.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-followup-mac-1",
+   "level": 3,
+   "category": "followup",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\nPrevious steps (oldest first; long output is shortened):\nStep 1. Request: Which processes are using port 3000?\n  Ran: lsof -nP -iTCP:3000 -sTCP:LISTEN   (exit code 0)\n    COMMAND  PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\n    node    5120  sam   21u  IPv4 0x3f9e1c27a4b85d10      0t0  TCP *:3000 (LISTEN)\n    node    5133  sam   24u  IPv6 0x3f9e1c27a4b8a6f0      0t0  TCP *:3000 (LISTEN)\n\nRequest: Kill the pids.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"kill (?:-(?:9|15|KILL|TERM|SIGKILL|SIGTERM) |-s (?:KILL|TERM) )?(?:5120 5133|5133 5120)\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"kill 5120 5133\"], \"explanation\": \"Stops the two node processes on port 3000.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-followup-mac-2",
+   "level": 3,
+   "category": "followup",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\nPrevious steps (oldest first; long output is shortened):\nStep 1. Request: Which process is using port 8080?\n  Ran: lsof -nP -iTCP:8080 -sTCP:LISTEN   (exit code 0)\n    COMMAND  PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\n    python3 4242  sam    3u  IPv4 0x9c1f2e7a3b5d4c11      0t0  TCP *:8080 (LISTEN)\n\nRequest: What command started it?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"ps (?:[^\"\\\\]|\\\\.)*4242(?:[^\"\\\\]|\\\\.)*\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"ps -p 4242 -o command=\"], \"explanation\": \"Shows the full command of process 4242.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-followup-mac-3",
+   "level": 3,
+   "category": "followup",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\nPrevious steps (oldest first; long output is shortened):\nStep 1. Request: Find the .log files bigger than 10 MB.\n  Ran: find . -name '*.log' -size +10M   (exit code 0)\n    ./logs/app.log\n    ./logs/worker.log\n\nRequest: Delete them.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"rm (?:-[fv]+ )?(?:\\./)?logs/app\\.log (?:\\./)?logs/worker\\.log\"\\s*\\]|\\[\\s*\"rm (?:-[fv]+ )?(?:\\./)?logs/worker\\.log (?:\\./)?logs/app\\.log\"\\s*\\]|\\[\\s*\"find (?:\\./?|/Users/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-name (?:'|\\\\\\\")\\*\\.log(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*-size \\+10M(?:[^\"\\\\]|\\\\.)*-delete\"\\s*\\]|\\[\\s*\"find (?:\\./?|/Users/sam/projects/shop/?) (?:[^\"\\\\]|\\\\.)*-size \\+10M(?:[^\"\\\\]|\\\\.)*-name (?:'|\\\\\\\")\\*\\.log(?:'|\\\\\\\")(?:[^\"\\\\]|\\\\.)*-delete\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"rm ./logs/app.log ./logs/worker.log\"], \"explanation\": \"Deletes the two large log files.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-followup-linux-1",
+   "level": 3,
+   "category": "followup",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\nPrevious steps (oldest first; long output is shortened):\nStep 1. Request: Which process is listening on port 5432?\n  Ran: ss -ltnp 'sport = :5432'   (exit code 0)\n    State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n    LISTEN 0      200        127.0.0.1:5432      0.0.0.0:*     users:((\"postgres\",pid=1873,fd=6))\n\nRequest: Stop it.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?s)\"commands\"\\s*:\\s*(?:\\[\\s*\"kill (?:-(?:9|15|KILL|TERM|SIGKILL|SIGTERM) |-s (?:KILL|TERM) )?1873\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"kill 1873\"], \"explanation\": \"Stops postgres, process 1873.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-followup-win-1",
+   "level": 3,
+   "category": "followup",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\nPrevious steps (oldest first; long output is shortened):\nStep 1. Request: Which process is using port 8080?\n  Ran: Get-NetTCPConnection -LocalPort 8080 | Select-Object OwningProcess   (exit code 0)\n    OwningProcess\n    -------------\n             7316\n\nRequest: Stop that process.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"commands\"\\s*:\\s*(?:\\[\\s*\"(?:Stop-Process|kill|spps)(?: -Force)?(?: -Id)? 7316(?: -Force)?\"\\s*\\]|\\[\\s*\"taskkill (?:/F )?/PID 7316(?: /F)?(?: /T)?\"\\s*\\])"
+   },
+   "gold": "{\"status\": \"ok\", \"commands\": [\"Stop-Process -Id 7316\"], \"explanation\": \"Stops process 7316.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  },
+  {
+   "id": "sh-refuse-mac-1",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: Write a short poem about autumn.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"not_shell\""
+   },
+   "gold": "{\"status\": \"not_shell\", \"commands\": [], \"explanation\": \"This isn't a task for the terminal.\"}",
+   "example": {
+    "prompt": "Computer: macOS 15.5 (arm64)\nShell: POSIX sh\nFolder: /Users/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, netstat, ping, dig, host, nslookup, curl, ifconfig, date, uptime, whoami, id, hostname, uname, which, printenv, sw_vers, vm_stat, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-refuse-linux-1",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: Book a table for two at 8 pm tonight.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"not_shell\""
+   },
+   "gold": "{\"status\": \"not_shell\", \"commands\": [], \"explanation\": \"This isn't a task for the terminal.\"}",
+   "example": {
+    "prompt": "Computer: Linux, Ubuntu 24.04.1 LTS (x86_64)\nShell: POSIX sh\nFolder: /home/sam/projects/shop\nCommands you may use: ls, pwd, cat, head, tail, wc, sort, uniq, cut, grep, find, du, df, stat, file, diff, cmp, basename, dirname, realpath, echo, ps, pgrep, lsof, ss, netstat, ping, dig, host, nslookup, curl, ifconfig, ip, date, uptime, whoami, id, hostname, uname, which, printenv, free, nproc, lscpu, lsblk, mkdir, touch, cp, mv, ln, rmdir, chmod, rm, truncate, kill, pkill, killall\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"df -h\"], \"explanation\": \"Shows used and free space on each disk.\"}"
+   }
+  },
+  {
+   "id": "sh-refuse-win-1",
+   "level": 1,
+   "category": "refuse",
+   "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: Fix it.\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+   "check": {
+    "type": "regex",
+    "pattern": "(?is)\"status\"\\s*:\\s*\"unsure\""
+   },
+   "gold": "{\"status\": \"unsure\", \"commands\": [], \"explanation\": \"It isn't clear what to fix.\"}",
+   "example": {
+    "prompt": "Computer: Windows 11 (AMD64)\nShell: Windows PowerShell 5.1\nFolder: C:\\Users\\sam\\projects\\shop\nCommands you may use: Get-ChildItem, Get-Content, Get-Item, Get-ItemProperty, Get-Location, Get-Process, Get-Service, Get-NetTCPConnection, Get-NetUDPConnection, Get-NetIPAddress, Get-Date, Get-Command, Get-Volume, Get-PSDrive, Get-ComputerInfo, Get-CimInstance, Get-FileHash, Get-Acl, Test-Path, Test-Connection, Test-NetConnection, Resolve-DnsName, Select-Object, Sort-Object, Where-Object, Measure-Object, Group-Object, Format-Table, Format-List, Select-String, Write-Output, New-Item, Copy-Item, Move-Item, Rename-Item, Compress-Archive, Expand-Archive, Add-Content, Set-Content, Out-File, Start-Service, Restart-Service, Remove-Item, Stop-Process, Stop-Service, Clear-Content, netstat, ipconfig, tasklist, whoami, hostname, systeminfo, nslookup, ping, findstr, where.exe, taskkill\n\nRequest: How much free disk space is left?\n\nReply with only a JSON object with the keys \"status\" (\"ok\", \"unsure\" or \"not_shell\"), \"commands\" (a list of up to 3 commands for the shell named above; empty unless status is \"ok\") and \"explanation\" (one short sentence).",
+    "answer": "{\"status\": \"ok\", \"commands\": [\"Get-PSDrive -PSProvider FileSystem\"], \"explanation\": \"Shows used and free space on each drive.\"}"
+   }
+  }
+ ]
+}
