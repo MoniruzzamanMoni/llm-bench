@@ -117,7 +117,11 @@ class ShellaskTest(unittest.TestCase):
                     "netstat -w 1", "lsof -r 1 -i :80", "top", "zip -T -TT 'sh -c x' out.zip existing.txt",
                     "killall -m .", "killall -r node", "killall -I Node", "curl --stderr x http://a",
                     "curl --libcurl x http://a", "curl -sSo x http://a", "curl file:///etc/passwd",
-                    "curl -K cfg http://a"]:
+                    "curl -K cfg http://a", "curl -H @existing.txt http://a", "curl -sH@existing.txt http://a",
+                    "curl --header=@existing.txt http://a", "sort --outp=out existing.txt",
+                    "sort --compress-prog=sh existing.txt", "file --compile -m existing.txt", "tail --foll existing.txt",
+                    "kill 4242 -l", "kill 1 -l", "cp -T a.tmp build", "chmod -R -w",
+                    "find . -delete -name '*.tmp'", "find sub -delete -o -name x", "find -files0-from list -delete"]:
             with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
                 self.plan(cmd)
 
@@ -150,6 +154,7 @@ class ShellaskTest(unittest.TestCase):
             "mkdir logs": C, "touch notes.txt": C, "cp existing.txt copy.txt": C, "mv a.tmp renamed.tmp": C,
             "chmod +x existing.txt": C, "cp -n a.tmp existing.txt": C, "cp a.tmp build": C,
             "cp a.tmp existing.txt": D, "mv a.tmp existing.txt": D, "rm a.tmp": D, "rm -rf build": D,
+            "echo y | cp -i a.tmp existing.txt": D, "mv -n -f a.tmp existing.txt": D, "cp -R sub new": C,
             "kill 4242": D, "kill -9 4242 5120": D, "chmod -R 755 build": D, "find . -name '*.tmp' -delete": D,
         }
         for cmd, want in cases.items():
@@ -163,6 +168,16 @@ class ShellaskTest(unittest.TestCase):
         self.assertIn("forced", kill.notes[2])
         self.assertEqual(self.plan("rm -rf build").notes, ["deletes build (folder, 1 files)"])
         self.assertEqual(self.plan("cp a.tmp existing.txt").notes, ["overwrites existing.txt"])
+        self.assertEqual(self.plan("chmod -R -w build").notes,
+                         ["changes permissions of everything in build (folder, 1 files)"])
+
+    def test_copying_a_folder_into_one_that_has_it(self):
+        os.makedirs(os.path.join(self.dir, "dist", "build"))
+        self.assertEqual(self.plan("cp -R build dist").level, shellask.CHANGE)  # nothing to overwrite yet
+        with open(os.path.join(self.dir, "dist", "build", "x.js"), "w") as f:
+            f.write("old")
+        self.assertEqual(self.plan("cp -R build dist").notes, ["overwrites dist/build/x.js"])
+        self.assertEqual(self.plan("cp -R build/. dist/build").notes, ["overwrites dist/build/x.js"])
 
     def test_find_delete_previews_with_the_real_find(self):
         facts = shellask.Facts("macos", self.dir, home=self.home, pid=999, ppid=998, processes=lambda: {})
@@ -171,6 +186,13 @@ class ShellaskTest(unittest.TestCase):
         self.assertEqual(sorted(notes[0][len("deletes 3 items: "):].split(", ")),
                          ["./a.tmp", "./b.tmp", "./sub/c.tmp"])
         self.assertTrue(os.path.exists(os.path.join(self.dir, "a.tmp")))  # the preview deleted nothing
+        with self.assertRaises(shellask.Refused):  # a preview that ran out of time
+            self.plan("find sub -name '*.tmp' -delete", sh_facts(self.dir, home=self.home, run=lambda a: (127, "")))
+        # -delete belongs to the last test only, and it turns -prune off; the preview must agree
+        one = self.plan("find sub -name nope -o -name c.tmp -delete", facts).notes
+        self.assertEqual(one, ["deletes 1 item: sub/c.tmp"])
+        pruned = self.plan("find sub -name sub -prune -o -name c.tmp -delete", facts).notes
+        self.assertEqual(pruned, ["deletes 1 item: sub/c.tmp"])
 
     def test_name_patterns_are_checked_against_the_process_table(self):
         seen = []
@@ -184,7 +206,15 @@ class ShellaskTest(unittest.TestCase):
         self.assertEqual(two.notes[0], "stops 2 processes: 4242 node, 5120 node")
         self.assertEqual(seen[-1], ["pgrep", "-l", "node"])  # the signal isn't passed to pgrep
         self.plan("killall node", sh_facts(self.dir, run=pgrep("4242 node\n")))
+        self.assertEqual(seen[-1], ["pgrep", "-l", "-x", "-a", "node"])  # -a: shellask and its terminal too
+        self.plan("killall node", sh_facts(self.dir, "linux", run=pgrep("4242 node\n")))
         self.assertEqual(seen[-1], ["pgrep", "-l", "-x", "node"])
+        for cmd in ["pkill node", "killall node"]:  # pgrep failed: nobody knows what would be stopped
+            with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
+                self.plan(cmd, sh_facts(self.dir, run=lambda argv: (2, "")))
+        for cmd in ["pkill -c node", "pkill -e node", "pkill -a node", "killall -g node"]:
+            with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
+                self.plan(cmd, sh_facts(self.dir, "linux", run=pgrep("3\n")))
         for out in ["999 python3\n", "998 zsh\n", "".join(f"{p} node\n" for p in range(2000, 2020))]:
             with self.subTest(out=out), self.assertRaises(shellask.Refused):
                 self.plan("pkill python3", sh_facts(self.dir, run=pgrep(out)))
@@ -192,9 +222,16 @@ class ShellaskTest(unittest.TestCase):
     def test_protected_paths(self):
         for cmd in ["rm -rf /", "rm -rf ~", "rm -rf .", "rm -rf ..", "rm -rf /usr", "rm -rf /tmp", "rmdir ..",
                     "chmod -R 777 ..", "mv . elsewhere", "find . -delete", "find ~ -delete",
-                    "find / -name x -delete", "find .. -maxdepth 1 -delete"]:
+                    "find / -name x -delete", "find .. -maxdepth 1 -delete", "find -E ~ -delete", "find -x ~ -delete",
+                    "find -d ~ -delete", "find -f ~ -delete", "find -- ~ -delete", "find ~ -type f -delete",
+                    "find ~ -name '*' -delete", "find ~ -not -name x -delete", "chmod -R -w ~", "chmod -R -x .",
+                    "chmod -R --reference=a.tmp ~", "chmod -R -N ~"]:
             with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
                 self.plan(cmd)
+        spellings = [self.home.upper(), "/System/Volumes/Data" + os.path.realpath(self.home)]
+        for path in [p for p in spellings if os.path.exists(p)]:  # the same folder, on a Mac
+            with self.subTest(path=path), self.assertRaises(shellask.Refused):
+                self.plan("rm -rf " + path)
         for cmd in ["find ~ -name '*.tmp' -delete", "find .. -name '*.tmp' -delete", "rm -rf sub"]:
             with self.subTest(cmd=cmd):
                 self.assertEqual(self.plan(cmd, sh_facts(self.dir, home=self.home, run=lambda a: (0, ""))).level,
@@ -202,7 +239,10 @@ class ShellaskTest(unittest.TestCase):
 
     def test_platform_tools(self):
         self.assertEqual(guard("ss -ltnp", "linux", self.facts), shellask.READ)
-        for cmd in ["ss -K dst 10.0.0.1", "ss --diag=x"]:
+        for cmd in ["ip addr", "ip -br addr show", "ip route get 10.0.0.1"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(guard(cmd, "linux", self.facts), shellask.READ)
+        for cmd in ["ss -K dst 10.0.0.1", "ss --diag=x", "ss --ki", "ip route d default", "ip link s eth0 down"]:
             with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
                 guard(cmd, "linux", self.facts)
         with self.assertRaises(shellask.Refused):
@@ -240,7 +280,9 @@ class ShellaskTest(unittest.TestCase):
                     "'Get-Process'", "Get-Process --% x", "[IO.File]::Delete x", "% x", "sc stop x",
                     "Get-Process ||", "Get-Process |", "Remove-Item ~ -Recurse -Force", "Remove-Item ~\\",
                     "Remove-Item HKCU:\\Software\\x -Recurse", "Remove-Item Env:\\PATH", "Clear-Content Cert:\\x",
-                    "Move-Item ~ C:\\x"]:
+                    "Move-Item ~ C:\\x", "Rename-Item ~ x", "Remove-Item '~','x' -Recurse", "Remove-Item x, ~",
+                    "Remove-Item -Path:'~'", "Remove-Item 'x'~", "Remove-Item x,", "Stop-Process -Id 7316, 999",
+                    "ipconfig -release", "taskkill /IM node.exe,/IM,python.exe"]:
             with self.subTest(cmd=cmd), self.assertRaises(shellask.Refused):
                 guard(cmd, "windows", facts)
 
@@ -255,6 +297,9 @@ class ShellaskTest(unittest.TestCase):
             "Get-Process | Out-File procs.txt": C, "ipconfig /flushdns": C,
             "Copy-Item a.tmp existing.txt": D, "Set-Content existing.txt x": D, "Remove-Item build -Recurse -Force": D,
             "Remove-Item -Recurse -Force build": D, "rm a.tmp,b.tmp": D, "Stop-Process -Id 7316": D,
+            "Copy-Item a.tmp sub": C, "Copy-Item existing.txt, a.tmp build": C, "Copy-Item x.js build": D,
+            "Compress-Archive build out.zip": C, "Compress-Archive build out.zip -Force": D, "ipconfig /all": R,
+            "New-Item -Path . -Name existing.txt -Force": D,
             "kill 7316": D, "Stop-Process -Name node -Force": D, "taskkill /PID 7316 /F": D, "Stop-Service Spooler": D,
         }
         for cmd, want in cases.items():
@@ -264,6 +309,11 @@ class ShellaskTest(unittest.TestCase):
         self.assertEqual(notes, ["stops 2 processes: 7316 node.exe, 9184 node.exe"])
         notes = shellask.check_ps(shellask.parse_ps("rm a.tmp,b.tmp"), facts).notes
         self.assertEqual(notes, ["deletes a.tmp, b.tmp"])
+        for cmd in ["Remove-Item 'a.tmp','b.tmp'", "Remove-Item -Path \"a.tmp\", 'b.tmp'", "Remove-Item a.tmp, b.tmp"]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(shellask.check_ps(shellask.parse_ps(cmd), facts).notes, ["deletes a.tmp, b.tmp"])
+        one = shellask.check_ps(shellask.parse_ps("Remove-Item 'a,b.tmp'"), facts).notes
+        self.assertEqual(one, ["deletes a,b.tmp (doesn't exist)"])  # one file: the comma is inside the quotes
 
     def test_follow_up_prompt(self):
         import prompts

@@ -18,6 +18,7 @@ import glob
 import io
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -116,10 +117,12 @@ def split_opts(args: Sequence[str], value_opts: Sequence[str] = ()) -> Tuple[Lis
 
 
 def has(flags: Sequence[str], shorts: str = "", longs: Sequence[str] = ()) -> bool:
-    """Whether a flag is given: a long option (or --opt=value), or a short letter alone or in a cluster (-rf)."""
+    """Whether a flag is given: a long option (or --opt=value), or a short letter alone or in a cluster (-rf).
+    Programs accept a long option cut short (--outp for --output), so a cut one counts too."""
     for f in flags:
         if f.startswith("--"):
-            if f in longs or any(f.startswith(lo + "=") for lo in longs):
+            name = f.split("=", 1)[0]
+            if len(name) > 2 and any(lo.startswith(name) for lo in longs):
                 return True
         elif any(c in f[1:] for c in shorts):
             return True
@@ -160,23 +163,50 @@ def describe_targets(paths: Sequence[str], facts: Facts, recursive: bool) -> Lis
 SYSTEM_DIRS = ["/private/tmp", "/private/var", "/private/etc", "/usr/local", "/usr/bin", "/usr/lib", "/usr/sbin",
                "/usr/share", "/System/Library", "/opt/homebrew", "/var/lib", "/var/log", "/var/tmp",
                "C:\\Windows\\System32", "C:\\ProgramData"]
+MAC_DATA = "/System/Volumes/Data"  # macOS shows the whole disk under this folder a second time
+
+
+def canonical(path: str) -> str:
+    real = os.path.normcase(os.path.realpath(path))
+    if (real + "/").lower().startswith(MAC_DATA.lower() + "/"):
+        real = real[len(MAC_DATA):] or "/"
+    return real
+
+
+def same_item(a: str, b: str) -> bool:
+    """Whether two paths name one item. The text isn't enough: on most Macs /users/sam is /Users/sam."""
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
+
+
+def is_above(path: str, inner: str) -> bool:
+    """Whether path is a folder above inner."""
+    up = os.path.dirname(inner)
+    while up != inner:
+        if same_item(path, up):
+            return True
+        inner, up = up, os.path.dirname(up)
+    return False
 
 
 def protected_reason(full: str, facts: Facts, lenient: bool = False) -> Optional[str]:
     """Why a path may not be deleted or moved, or None. lenient (find with a filter, which deletes only what
     matches inside the path) allows the home folder, the working folder and the folders above it."""
-    norm = lambda p: os.path.normcase(os.path.realpath(p))  # noqa: E731
-    real, home, cwd = norm(full), norm(facts.home), norm(facts.cwd)
+    real, home, cwd = canonical(full), canonical(facts.home), canonical(facts.cwd)
     parent = os.path.dirname(real)
     if parent == real:
         return "the top of the disk"
-    if os.path.dirname(parent) == parent or real in {norm(d) for d in SYSTEM_DIRS}:
+    if os.path.dirname(parent) == parent or any(same_item(real, canonical(d)) for d in SYSTEM_DIRS):
         return "a system folder"
-    if real == home and not lenient:
+    if same_item(real, home) and not lenient:
         return "your home folder"
-    if home.startswith(real + os.sep):
+    if is_above(real, home):
         return "a folder that contains your home folder"
-    if (real == cwd or cwd.startswith(real + os.sep)) and not lenient:
+    if not lenient and (same_item(real, cwd) or is_above(real, cwd)):
         return "the folder shellask works in, or a folder above it"
     return None
 
@@ -339,7 +369,7 @@ def expand_posix(stages: List[List[Token]], cwd: str, home: str) -> List[List[st
             if tok.wildcard:
                 if tok.quoted:
                     raise Refused(f"mixes quotes and wildcards in {tok.text}")
-                pattern = t if os.path.isabs(t) else os.path.join(cwd, t)
+                pattern = t if os.path.isabs(t) else os.path.join(glob.escape(cwd), t)
                 hits = sorted(glob.glob(pattern))
                 if not hits:
                     raise Refused(f"uses {tok.text}, which matches no files")
@@ -387,24 +417,42 @@ def r_find(argv: List[str], facts: Facts) -> Verdict:
             raise Refused(f"uses find {a}, which writes a file")
     if "-delete" not in argv:
         return Verdict(READ, [])
+    if argv[-1] != "-delete" or argv.count("-delete") > 1:
+        raise Refused("puts -delete before the end; find would delete items before it tests the rest")
     starts: List[str] = []
     expression: List[str] = []
     for a in argv[1:]:
-        if a in ("-H", "-L", "-P") and not starts and not expression:
-            continue
+        if not starts and not expression:
+            if a in ("-H", "-L", "-P", "--"):
+                continue
+            if re.fullmatch(r"-[EHLPXdfsx]+|-D|-O\d*|-files0-from", a):
+                raise Refused(f"uses find {a} with -delete; start with the folder, such as find . -name x -delete")
         if expression or a.startswith("-") or a in ("(", "!", ")"):
             expression.append(a)
         else:
             starts.append(a)
-    filtered = any(a not in ("-delete", "-depth", "-d", "-print", "-mindepth", "-maxdepth") and not a.isdigit()
-                   for a in expression)
-    check_paths(starts or ["."], facts, "delete files in", lenient=filtered)
-    preview = [a for a in argv if a != "-delete"]  # the same search without -delete: read-only
-    code, out = facts.run(preview)
+    check_paths(starts or ["."], facts, "delete files in", lenient=narrows(expression))
+    # the same search, printing what -delete would remove; -delete implies -depth, which turns -prune off
+    code, out = facts.run([a for a in argv[:-1] if a not in ("-print", "-print0", "-ls")] + ["-depth", "-print"])
+    if code == 127:
+        raise Refused("deletes what a search finds, and the search took too long to preview; name a smaller folder")
     found = [line for line in out.splitlines() if line.strip()]
     if code != 0 and not found:
         return Verdict(DESTRUCTIVE, ["deletes whatever the search finds (the preview failed)"])
     return Verdict(DESTRUCTIVE, [f"deletes {len(found)} item{'s' if len(found) != 1 else ''}: " + short_list(found)])
+
+
+FIND_FILTERS = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-size",
+                "-empty", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-newer"}
+
+
+def narrows(expression: Sequence[str]) -> bool:
+    """Whether a find expression picks some items by name, size or age. -type f alone, a name of only
+    wildcards, "not" and "or" can still match nearly everything, so they don't count."""
+    if any(a in ("!", "-not", "-o", "-or", ",") for a in expression):
+        return False
+    return any(a in FIND_FILTERS and (a == "-empty" or expression[i + 1:i + 2] and expression[i + 1].strip("*?./"))
+               for i, a in enumerate(expression))
 
 
 def r_ping(argv: List[str], facts: Facts) -> Verdict:
@@ -455,9 +503,9 @@ def r_ifconfig(argv: List[str], facts: Facts) -> Verdict:
 def r_ip(argv: List[str], facts: Facts) -> Verdict:
     _, _, pos = split_opts(argv[1:])
     if not pos or pos[0] not in ("addr", "address", "a", "route", "r", "link", "l", "neigh", "n") or \
-            any(p in ("add", "del", "delete", "change", "replace", "set", "flush", "append") for p in pos):
-        raise Refused("uses ip in a way that changes network settings; only ip addr, route, link and neigh are "
-                      "allowed")
+            (len(pos) > 1 and pos[1] not in ("show", "list", "ls", "get")):
+        raise Refused("uses ip in a way that may change network settings; only show, list and get are allowed, "
+                      "for addr, route, link and neigh")
     return Verdict(READ, [])
 
 
@@ -470,12 +518,17 @@ CURL_LONG_VALUE = ("--max-time", "--connect-timeout", "--header")
 
 def r_curl(argv: List[str], facts: Facts) -> Verdict:
     """Only options that read a URL are allowed; anything else might send data or write a file."""
+    def check_value(value: str) -> None:
+        if value.startswith("@"):
+            raise Refused(f"uses curl with a header from {value}, which sends a file's content")
+
     i = 1
     while i < len(argv):
         a = argv[i]
         if a.startswith("--"):
             name = a.split("=", 1)[0]
             if name in CURL_LONG_VALUE:
+                check_value(a.split("=", 1)[1] if "=" in a else "".join(argv[i + 1:i + 2]))
                 i += 1 if "=" in a else 2
                 continue
             if name not in CURL_LONG:
@@ -484,6 +537,7 @@ def r_curl(argv: List[str], facts: Facts) -> Verdict:
             letters = a[1:]
             for j, c in enumerate(letters):
                 if c in CURL_SHORT_VALUE:
+                    check_value(letters[j + 1:] or "".join(argv[i + 1:i + 2]))
                     i += 0 if j < len(letters) - 1 else 1  # -m5 has its value inline; -m 5 takes the next word
                     break
                 if c not in CURL_SHORT:
@@ -499,26 +553,42 @@ def r_rmdir(argv: List[str], facts: Facts) -> Verdict:
     return Verdict(CHANGE, [])
 
 
+def overwritten(sources: Sequence[str], dest: str, facts: Facts, move: bool) -> List[str]:
+    """The files a copy or move would replace. Copying a folder into one that has it already merges the two."""
+    full = facts.abspath(dest)
+    if not os.path.isdir(full):
+        return [dest] if os.path.lexists(full) else []
+    hit: List[str] = []
+    for s in sources:
+        src, base = facts.abspath(s), os.path.basename(facts.abspath(s))
+        if not os.path.isdir(src):
+            if os.path.lexists(os.path.join(full, base)):
+                hit.append(os.path.join(dest, base))
+        elif not move:  # mv refuses to replace a folder that has files
+            # macOS cp copies what is inside "src/", and every cp what is inside "src/."
+            into = "" if s.endswith(("/", "/.")) or s in (".", "..") else base
+            for folder, _, files in os.walk(src):
+                rel = os.path.normpath(os.path.join(into, os.path.relpath(folder, src)))
+                hit += [os.path.normpath(os.path.join(dest, rel, f)) for f in files
+                        if os.path.lexists(os.path.join(full, rel, f))]
+    return hit
+
+
 def r_copy(argv: List[str], facts: Facts) -> Verdict:
     """cp and mv: a change, or destructive when it overwrites a file."""
     move = argv[0] == "mv"
     flags, _, pos = split_opts(argv[1:], ("-S", "--suffix"))
-    if has(flags, "t", ("--target-directory",)):
-        raise Refused(f"uses {argv[0]} -t; give the destination last")
+    if has(flags, "tT", ("--target-directory", "--no-target-directory", "--parents")):
+        raise Refused(f"uses {argv[0]} -t, -T or --parents; give the destination last")
     if len(pos) < 2:
         return Verdict(CHANGE, [])
     sources, dest = pos[:-1], pos[-1]
     if move:
         check_paths(sources, facts, "move")
-    if has(flags, "ni", ("--no-clobber", "--interactive")):
+    # -i doesn't count: a pipe can answer its question. With -f or -i as well, the last one wins.
+    if has(flags, "n", ("--no-clobber",)) and not has(flags, "fiS", ("--force", "--interactive")):
         return Verdict(CHANGE, [])
-    full = facts.abspath(dest)
-    hit: List[str] = []
-    if os.path.isdir(full):
-        hit = [os.path.join(dest, os.path.basename(s.rstrip("/"))) for s in sources
-               if os.path.isfile(os.path.join(full, os.path.basename(s.rstrip("/"))))]
-    elif os.path.isfile(full):
-        hit = [dest]
+    hit = overwritten(sources, dest, facts, move)
     if hit:
         return Verdict(DESTRUCTIVE, ["overwrites " + short_list(hit)])
     return Verdict(CHANGE, [])
@@ -532,9 +602,14 @@ def r_ln(argv: List[str], facts: Facts) -> Verdict:
 
 
 def r_chmod(argv: List[str], facts: Facts) -> Verdict:
-    flags, _, pos = split_opts(argv[1:], ("--reference",))
-    targets = pos[1:]
+    flags, values, pos = split_opts(argv[1:], ("--reference",))
+    # the mode is the first word, unless it looks like an option (-w), is --reference's, or there is none (-N)
+    no_mode = any(re.match(r"-[rwxXstugo]", f) for f in flags) or "--reference" in values or \
+        has(flags, "N", ("--reference",))
+    targets = pos if no_mode else pos[1:]
     if has(flags, "R", ("--recursive",)):
+        if not targets:
+            raise Refused("names nothing to change")
         check_paths(targets, facts, "change the permissions of everything in")
         return Verdict(DESTRUCTIVE, ["changes permissions of everything in " +
                                      short_list(describe_targets(targets, facts, True))])
@@ -578,7 +653,9 @@ def r_kill(argv: List[str], facts: Facts) -> Verdict:
             targets += argv[i + 1:]
             break
         if a in ("-l", "-L", "--list", "--table"):
-            return Verdict(READ, [])
+            if i == 1:
+                return Verdict(READ, [])
+            raise Refused(f"gives kill {a} after a target, which it would still stop")
         if a in ("-s", "-n", "--signal") and not signal_set:
             signal, signal_set = (argv[i + 1] if i + 1 < len(argv) else ""), True
             i += 2
@@ -604,6 +681,16 @@ def r_kill(argv: List[str], facts: Facts) -> Verdict:
 
 PGREP_VALUE_OPTS = ("-u", "-U", "-g", "-G", "-P", "-s", "-t", "-F", "--euid", "--uid", "--group", "--pgroup",
                     "--parent", "--session", "--terminal", "--pidfile", "--ns", "--nslist")
+PGREP_FLAGS = ("--full", "--exact", "--newest", "--oldest", "--ignore-case", "--inverse")
+
+
+def preview_matches(argv: List[str], facts: Facts, what: str) -> Dict[int, str]:
+    """The processes a pgrep finds. Its exit code is 0 for matches and 1 for none; anything else is an error, and
+    then nobody knows what would be stopped."""
+    code, out = facts.run(argv)
+    if code not in (0, 1):
+        raise Refused(f"uses {what}, and shellask can't tell which processes that would stop")
+    return parse_pid_lines(out)
 
 
 def r_pkill(argv: List[str], facts: Facts) -> Verdict:
@@ -624,8 +711,12 @@ def r_pkill(argv: List[str], facts: Facts) -> Verdict:
             match += argv[i:i + 2]
             i += 2
             continue
-        elif a.startswith("-"):
+        elif a in PGREP_FLAGS or re.fullmatch(r"-[fxnoiv]+", a):
             match.append(a)
+        elif a == "-l":  # only prints more
+            pass
+        elif a.startswith("-"):
+            raise Refused(f"uses pkill {a}, which shellask can't preview")
         elif pattern is None:
             pattern = a
         else:
@@ -633,26 +724,27 @@ def r_pkill(argv: List[str], facts: Facts) -> Verdict:
         i += 1
     if not pattern:
         raise Refused("gives pkill no name pattern, so it would stop every process it may")
-    code, out = facts.run(["pgrep", "-l"] + match + [pattern])
-    matches = parse_pid_lines(out) if code in (0, 1) else {}
-    notes = check_matches(matches, facts, f"pkill {pattern}")
+    notes = check_matches(preview_matches(["pgrep", "-l"] + match + [pattern], facts, f"pkill {pattern}"), facts,
+                          f"pkill {pattern}")
     return Verdict(DESTRUCTIVE, notes + (["forced: the programs can't save their work or clean up"] if forced else []))
 
 
 def r_killall(argv: List[str], facts: Facts) -> Verdict:
     flags, values, names = split_opts(argv[1:], ("-s", "-u", "-t", "-c", "--signal", "--user"))
-    if has(flags, "mrI", ("--regexp", "--ignore-case")):
-        raise Refused("uses killall with a regular expression or without case, which shellask can't preview; "
-                      "give exact names")
+    for f in flags:
+        if not (is_signal(f) or re.fullmatch(r"-[vqew]+", f) or f in ("--verbose", "--quiet", "--exact", "--wait")
+                or f.startswith(("--signal=", "--user="))):
+            raise Refused(f"uses killall {f}, which shellask can't preview; give exact names")
     if not names:
         raise Refused("gives killall no process name, so it would stop every process it may")
     matches: Dict[int, str] = {}
+    # macOS pgrep leaves out shellask and its terminal unless -a is given; killall would stop them
+    ancestors = ["-a"] if facts.os == "macos" else []
     for name in names:
-        code, out = facts.run(["pgrep", "-l", "-x", name])
-        if code in (0, 1):
-            matches.update(parse_pid_lines(out))
+        matches.update(preview_matches(["pgrep", "-l", "-x"] + ancestors + [name], facts, f"killall {name}"))
     notes = check_matches(matches, facts, "killall " + " ".join(names))
-    forced = any(is_forced(f) for f in flags) or is_forced(values.get("-s", values.get("--signal", "")))
+    forced = any(is_forced(f.split("=", 1)[-1]) for f in flags) or \
+        is_forced(values.get("-s", values.get("--signal", "")))
     return Verdict(DESTRUCTIVE, notes + (["forced: the programs can't save their work or clean up"] if forced else []))
 
 
@@ -675,7 +767,7 @@ POSIX_TOOLS: Dict[str, Tuple[Rule, str]] = {
                                    "both"),
     "uniq": (r_uniq, "both"), "cut": (read, "both"), "grep": (read, "both"), "find": (r_find, "both"),
     "du": (read, "both"), "df": (read, "both"), "stat": (read, "both"),
-    "file": (deny("C", (), "writes a file"), "both"), "diff": (read, "both"), "cmp": (read, "both"),
+    "file": (deny("C", ("--compile",), "writes a file"), "both"), "diff": (read, "both"), "cmp": (read, "both"),
     "basename": (read, "both"), "dirname": (read, "both"), "realpath": (read, "both"), "echo": (read, "both"),
     # processes and network
     "ps": (read, "both"), "pgrep": (read, "both"), "lsof": (r_lsof, "both"), "ss": (deny("DK", ("--diag", "--kill"), "writes a file or closes connections"), "linux"),
@@ -729,12 +821,14 @@ def check_posix(stages: List[List[str]], facts: Facts) -> Verdict:
 
 class PSToken(NamedTuple):
     text: str
-    quoted: bool
+    quoted: bool               # starts with a quote, so it is text and never a parameter or a command
+    items: Tuple[str, ...]     # the values of a list: 'a b',c is two; a comma inside quotes separates nothing
 
 
 def tokenize_ps(cmd: str) -> List[List[PSToken]]:
     """Split a PowerShell command into pipeline stages. Everything that can run code or reach a variable is refused
-    outright, even inside quotes: $ ` ; & < > ( ) { } @ [ ] #. Backslashes are plain characters, as in PowerShell."""
+    outright, even inside quotes: $ ` ; & < > ( ) { } @ [ ] #. Backslashes are plain characters, as in PowerShell.
+    So is a word that goes on after its closing quote ('a'b), which PowerShell splits in two."""
     check_chars(cmd)
     for ch in "$`;&<>(){}@[]#":
         if ch in cmd:
@@ -743,27 +837,38 @@ def tokenize_ps(cmd: str) -> List[List[PSToken]]:
         raise Refused("uses --%")
     stages: List[List[PSToken]] = [[]]
     buf: List[str] = []
-    in_tok = quoted = False
+    items: List[str] = []
+    in_tok = quoted = in_item = False
     i, n = 0, len(cmd)
 
     def end() -> None:
-        nonlocal in_tok, quoted
+        nonlocal in_tok, quoted, in_item
         if in_tok:
-            stages[-1].append(PSToken("".join(buf), quoted))
+            values = items + ["".join(buf)]
+            stages[-1].append(PSToken(",".join(values), quoted, tuple(values)))
         buf.clear()
-        in_tok = quoted = False
+        items.clear()
+        in_tok = quoted = in_item = False
 
     while i < n:
         c = cmd[i]
         if c in " \t":
-            end()
+            if not (in_tok and items and not in_item):  # a list goes on after "a, "
+                end()
+            i += 1
+        elif c == ",":
+            items.append("".join(buf))
+            buf.clear()
+            in_tok, in_item = True, False
             i += 1
         elif c == "|":
             end()
             stages.append([])
             i += 1
         elif c in "'\"":
-            in_tok = quoted = True
+            starts_item = not in_item
+            quoted = quoted or not in_tok
+            in_tok = in_item = True
             i += 1
             while True:
                 if i >= n:
@@ -774,6 +879,8 @@ def tokenize_ps(cmd: str) -> List[List[PSToken]]:
                         i += 2
                         continue
                     i += 1
+                    if starts_item and cmd[i:i + 1] not in ("", " ", "\t", ",", "|"):
+                        raise Refused("has text right after a closing quote, which PowerShell reads as two words")
                     break
                 if cmd[i] == "|":
                     raise Refused("has | inside quotes")
@@ -781,7 +888,7 @@ def tokenize_ps(cmd: str) -> List[List[PSToken]]:
                 i += 1
         else:
             buf.append(c)
-            in_tok = True
+            in_tok = in_item = True
             i += 1
     end()
     if any(not s for s in stages):
@@ -878,26 +985,28 @@ def ps_bind(name: str, args: Sequence[PSToken]) -> Tuple[Dict[str, List[str]], L
     i = 0
     while i < len(args):
         t = args[i]
+        if len(t.items) > 1 and "" in t.items:
+            raise Refused("has a list with an empty item")
         if not t.quoted and t.text.startswith("-") and len(t.text) > 1 and not t.text[1].isdigit():
-            pname, _, inline = t.text[1:].partition(":")
+            pname, _, inline = t.items[0][1:].partition(":")
+            if len(t.items) > 1 and not inline:
+                raise Refused(f"gives -{pname} a list that starts with nothing")
             low = pname.lower()
             if low in switches:
                 on.append(low)
             elif low in positional or low in others:
                 if inline:
-                    val = inline
+                    vals = [inline] + list(t.items[1:])
                 elif i + 1 < len(args):
-                    val = args[i + 1].text
+                    vals = list(args[i + 1].items)
                     i += 1
                 else:
                     raise Refused(f"gives -{pname} no value")
-                values.setdefault(low, []).extend(v for v in val.split(",") if v)
+                values.setdefault(low, []).extend(v for v in vals if v)
             else:
                 raise Refused(f"uses {name} -{pname}, which shellask doesn't know")
-        elif t.quoted:
-            rest.append([t.text])
         else:
-            rest.append([v for v in t.text.split(",") if v])
+            rest.append(list(t.items))
         i += 1
     free = [p for p in positional if p not in values]
     if len(rest) > len(free):
@@ -953,10 +1062,15 @@ def ps_stage(stage: List[PSToken], first: bool, facts: Facts) -> Verdict:
             raise Refused("pings forever (-t)")
         return Verdict(READ, [])
     if name == "ipconfig":
-        if any(a in ("/release", "/renew", "/release6", "/renew6", "/setclassid", "/setclassid6") for a in low_args):
-            raise Refused("would change network settings")
-        return Verdict(CHANGE if "/flushdns" in low_args else READ, [])
-    if name in ("Compress-Archive", "Expand-Archive", "Start-Service", "Restart-Service"):
+        options = ["/" + a[1:] if a.startswith("-") else a for a in low_args]  # ipconfig takes -release too
+        if any(o not in ("/all", "/allcompartments", "/displaydns", "/flushdns", "/?") for o in options):
+            raise Refused("may change network settings; only ipconfig /all, /displaydns and /flushdns are allowed")
+        return Verdict(CHANGE if "/flushdns" in options else READ, [])
+    if name in ("Compress-Archive", "Expand-Archive"):
+        if any(a.startswith("-f") for a in low_args):
+            return Verdict(DESTRUCTIVE, ["-Force replaces files that already exist"])
+        return Verdict(CHANGE, [])
+    if name in ("Start-Service", "Restart-Service"):
         return Verdict(CHANGE, [])
     if name == "taskkill":
         return ps_taskkill(low_args, facts)
@@ -986,18 +1100,24 @@ def ps_stage(stage: List[PSToken], first: bool, facts: Facts) -> Verdict:
         dest = ps_path(values["destination"][0], facts) if values.get("destination") else ""
         if name == "Move-Item":
             check_paths(sources, facts, "move")
-        if dest and ps_exists(dest, facts):
-            return Verdict(DESTRUCTIVE, ["overwrites " + dest])
+        hit = overwritten(sources, dest or ".", facts, name == "Move-Item")
+        if hit:
+            return Verdict(DESTRUCTIVE, ["overwrites " + short_list(hit)])
+        return Verdict(CHANGE, [])
+    if name == "Rename-Item":
+        check_paths(ps_paths(values, facts), facts, "rename")
         return Verdict(CHANGE, [])
     if name in ("Set-Content", "Out-File", "New-Item"):
         targets = ps_paths(values, facts)
+        if name == "New-Item" and values.get("name"):
+            targets = [os.path.join(t, n) for t in targets or ["."] for n in values["name"]]
         overwrite = (name == "Set-Content" or (name == "Out-File" and "append" not in on and "noclobber" not in on)
                      or (name == "New-Item" and "force" in on))
         hit = [t for t in targets if ps_exists(t, facts)]
         if overwrite and hit:
             return Verdict(DESTRUCTIVE, ["overwrites " + short_list(hit)])
         return Verdict(CHANGE, [])
-    return Verdict(CHANGE, [])  # Rename-Item, Add-Content
+    return Verdict(CHANGE, [])  # Add-Content
 
 
 def ps_stop_process(values: Dict[str, List[str]], force: bool, facts: Facts) -> Verdict:
@@ -1027,10 +1147,14 @@ def ps_taskkill(low_args: List[str], facts: Facts) -> Verdict:
     i = 0
     while i < len(low_args):
         a = low_args[i]
+        if "," in a:
+            raise Refused("gives taskkill a list; repeat /PID or /IM for each process")
         if a in ("/pid", "/im"):
             if i + 1 >= len(low_args):
                 raise Refused(f"gives {a.upper()} no value")
             value = low_args[i + 1]
+            if "," in value:
+                raise Refused("gives taskkill a list; repeat /PID or /IM for each process")
             if a == "/im":
                 images.append(value)
             elif value.isdigit():

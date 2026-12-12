@@ -108,11 +108,14 @@ by code. Type `yes`, or press Enter to cancel. An empty **Next** ends the sessio
   - On Windows the checked command goes to PowerShell (`-EncodedCommand`). `$`, `( )`, `{ }`, `;`, `&`, `@` and
     curly quotes are refused, so filters use the simple form: `Where-Object Length -gt 100MB`.
 - **Risk:** as in `gitask`: Enter for read-only, `y` for changes, `yes` for destructive. The warning is written by
-  code: process names for `kill` and `Stop-Process`, what a `find … -delete` would remove (from the same search
-  without `-delete`), files `cp` or `mv` would overwrite.
+  code: process names for `kill` and `Stop-Process`, what a `find … -delete` would remove (from the same search with
+  `-print` in its place), files `cp` or `mv` would overwrite, also inside a copied folder.
 - **Never:** PID 0, 1 or a negative PID, `shellask` itself or the terminal running it, a name that matches more than
   10 processes, and deleting or moving the disk's root, system folders, your home folder, or the working folder and
-  the folders above it.
+  the folders above it, however the path is spelled. `find` may delete inside your home or working folder only with a
+  filter such as `-name`, `-size` or `-mtime`, and only with `-delete` at the end: earlier, it deletes everything.
+- **No preview, no run:** `pkill`, `killall` or `find … -delete` is refused when the check can't tell what it would
+  stop, or when the search takes more than 10 s.
 - **Options:** `--dir` picks the folder, `--once` answers one request and exits, `--dry-run` never runs anything,
   `--timeout` stops a command after 60 s by default.
 
