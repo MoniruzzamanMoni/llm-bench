@@ -861,7 +861,8 @@
     box.innerHTML = "";
     const f0 = state.filters;
     const all = MODEL.results.filter((r) => f0.profile === "__all" || r.profile === f0.profile);
-    const present = { levels: new Set(all.map((r) => r.level)), modes: new Set(all.map((r) => r.mode)), variants: new Set(all.map((r) => r.variant)) };
+    const present = { levels: new Set(all.map((r) => r.level)), modes: new Set(all.map((r) => r.mode)), variants: new Set(all.map((r) => r.variant)),
+      cats: new Set(all.map((r) => r.category)) };
     const f = state.filters;
     const chip = (label, on, onclick, disabled, title) =>
       h("button", { class: "chip", "aria-pressed": on ? "true" : "false", onclick, disabled, title, type: "button" }, label);
@@ -883,11 +884,14 @@
         if (f.variants.size === present.variants.size) f.variants.clear();
         rerender();
       })));
+    const shownCats = CATS.filter((c) => present.cats.has(c));
+    const catsAll = shownCats.every((c) => f.cats.has(c));
     const ct = h("div", { class: "filter-group" }, h("span", { class: "filter-label" }, "Categories"),
-      chip("All", f.cats.size === CATS.length, () => { CATS.forEach((c) => f.cats.add(c)); rerender(); }),
-      CATS.map((c) => chip(CAT_LABEL[c], f.cats.has(c) && f.cats.size !== CATS.length, () => {
-        if (f.cats.size === CATS.length) { f.cats.clear(); f.cats.add(c); }
-        else { f.cats.has(c) ? f.cats.delete(c) : f.cats.add(c); if (!f.cats.size) CATS.forEach((x) => f.cats.add(x)); }
+      chip("All", catsAll, () => { CATS.forEach((c) => f.cats.add(c)); rerender(); }),
+      // only the task types in the selected runs; other benches' categories stay ticked in the background
+      shownCats.map((c) => chip(CAT_LABEL[c], f.cats.has(c) && !catsAll, () => {
+        if (catsAll) shownCats.forEach((x) => { if (x !== c) f.cats.delete(x); });
+        else { f.cats.has(c) ? f.cats.delete(c) : f.cats.add(c); if (!shownCats.some((x) => f.cats.has(x))) CATS.forEach((x) => f.cats.add(x)); }
         rerender();
       })));
     const cm = h("div", { class: "filter-group" },
@@ -1072,8 +1076,10 @@
   const compared = () => state.compare.map((k) => CONFIGS.find((c) => c.key === k)).filter(Boolean);
 
   function renderRadar() {
-    const cats = CATS.filter((c) => state.filters.cats.has(c));
-    const datasets = compared().map((c) => {
+    // only task types the compared configurations ran: CATS merges every bench's categories
+    const list = compared();
+    const cats = CATS.filter((c) => state.filters.cats.has(c) && list.some((x) => x.stats.byCat[c]));
+    const datasets = list.map((c) => {
       const col = colorOf(c.key);
       return {
         label: cfgLabel(c, true),
@@ -1343,7 +1349,7 @@
       const tk = r.task_id + "#" + r.run;
       side.set(tk, r);
     }
-    const cats = CATS.filter((c) => state.filters.cats.has(c));
+    const cats = CATS.filter((c) => state.filters.cats.has(c) && rows.some((r) => r.category === c));
     const wrap = h("div", null, h("h3", null, title));
     const t = h("table", { class: "heat" });
     t.append(h("thead", null, h("tr", null, h("th"), cats.map((c) => h("th", null, CAT_LABEL[c].split(" ")[0])), h("th", null, "All"), h("th", null, "Time ×"))));
