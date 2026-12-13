@@ -48,6 +48,8 @@ type Meta struct {
 	SystemPrompt string      `json:"system_prompt,omitempty"`
 	Categories   []Category  `json:"categories"`
 	Levels       []LevelInfo `json:"levels"`
+	// App describes the app the bench is for (see AppInfo).
+	App *AppInfo `json:"app,omitempty"`
 }
 
 // ProfileRef names the task set a bundle came from.
@@ -255,7 +257,7 @@ func normalizeMeta(m Meta, tasks []Task) Meta {
 		levels = append(levels, x)
 	}
 	sort.Slice(levels, func(i, j int) bool { return levels[i].Level < levels[j].Level })
-	return Meta{Name: m.Name, Description: m.Description, SystemPrompt: m.SystemPrompt, Categories: cats, Levels: levels}
+	return Meta{Name: m.Name, Description: m.Description, SystemPrompt: m.SystemPrompt, Categories: cats, Levels: levels, App: m.App}
 }
 
 // Snapshot returns copies of the tasks and meta.
@@ -982,7 +984,16 @@ func encodeMeta(m Meta) ([]byte, error) {
 	if len(m.Levels) > 0 {
 		b.WriteString("  ")
 	}
-	b.WriteString("]\n}\n")
+	b.WriteString("]")
+	if m.App != nil {
+		app, err := json.MarshalIndent(m.App, "  ", "  ")
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString(",\n  \"app\": ")
+		b.Write(app)
+	}
+	b.WriteString("\n}\n")
 	return b.Bytes(), nil
 }
 
@@ -1063,7 +1074,7 @@ func cloneTasks(in []Task) []Task {
 
 func cloneMeta(m Meta) Meta {
 	return Meta{Name: m.Name, Description: m.Description, SystemPrompt: m.SystemPrompt,
-		Categories: append([]Category{}, m.Categories...), Levels: append([]LevelInfo{}, m.Levels...)}
+		Categories: append([]Category{}, m.Categories...), Levels: append([]LevelInfo{}, m.Levels...), App: cloneApp(m.App)}
 }
 
 func setOf(levels []int) map[int]bool {

@@ -39,6 +39,11 @@ type ProfileInfo struct {
 	Dir          string      `json:"dir"`
 	Writable     bool        `json:"writable"`
 	OnDisk       bool        `json:"on_disk"`
+	// App is the app the bench was made for; nil for benches made by hand.
+	App *AppInfo `json:"app,omitempty"`
+	// Version fingerprints the current tasks (see TaskSetHashes); runs that
+	// recorded the same value used this version of the bench.
+	Version string `json:"version,omitempty"`
 }
 
 // Profiles holds every task set.
@@ -129,7 +134,10 @@ func (l *Library) summary(isDefault bool) ProfileInfo {
 	tasks, meta := l.Snapshot()
 	info := ProfileInfo{ID: ProfileName(l.id), Name: meta.Name, Description: meta.Description, SystemPrompt: meta.SystemPrompt, Default: isDefault,
 		Tasks: len(tasks), Levels: map[int]int{}, Categories: meta.Categories, LevelInfo: meta.Levels,
-		Dir: l.dir, Writable: l.Writable(), OnDisk: l.OnDisk()}
+		Dir: l.dir, Writable: l.Writable(), OnDisk: l.OnDisk(), App: cloneApp(meta.App)}
+	if len(tasks) > 0 {
+		info.Version = TaskSetHashes(l.ByIDList())[info.ID]
+	}
 	if info.Name == "" {
 		info.Name = info.ID
 		if isDefault {
@@ -154,8 +162,15 @@ type CreateProfile struct {
 	StandardCategories bool `json:"standard_categories"`
 	// SkipInvalid imports the bundle's valid tasks and leaves out the rest
 	// (each one is listed in the report), instead of refusing the bundle.
-	SkipInvalid bool   `json:"skip_invalid"`
-	Bundle      []byte `json:"-"`
+	SkipInvalid bool `json:"skip_invalid"`
+	// App is the app description (beyond name and description).
+	App *AppInfo `json:"app"`
+	// Via records how the tasks were made ("copy-prompt", "builder" …) in
+	// the app's provenance; empty records nothing.
+	Via string `json:"via"`
+	// DryRun checks everything, returns the report and creates nothing.
+	DryRun bool   `json:"dry_run"`
+	Bundle []byte `json:"-"`
 }
 
 // Create makes a new profile. It is built in a temporary folder and moved
@@ -240,6 +255,29 @@ func (p *Profiles) Create(c CreateProfile) (*Library, *ImportReport, error) {
 		if err := lib.SetSystemPrompt(c.SystemPrompt); err != nil {
 			return nil, rep, err
 		}
+	}
+	if c.App != nil || c.Via != "" {
+		app := cloneApp(c.App)
+		if app == nil {
+			app = &AppInfo{}
+		}
+		if c.Via != "" {
+			n := 0
+			if rep != nil {
+				n = len(rep.Added)
+			}
+			var builder *ModelRef
+			if app.Generation != nil && c.Via == "builder" {
+				builder = app.Generation.Builder
+			}
+			app.Source = append(app.Source, Provenance{Via: c.Via, Builder: builder, Tasks: n, At: time.Now().UTC()})
+		}
+		if err := lib.SetApp(app); err != nil {
+			return nil, rep, err
+		}
+	}
+	if c.DryRun {
+		return lib, rep, nil
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		return nil, rep, err

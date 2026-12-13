@@ -29,6 +29,7 @@ func (s *Server) libraryRoutes() {
 	s.mux.HandleFunc("POST /api/library/check", s.tryCheck)
 	s.mux.HandleFunc("POST /api/library/ai-prompt", s.aiPrompt)
 	s.mux.HandleFunc("GET /api/bench-prompt", s.benchPrompt)
+	s.mux.HandleFunc("POST /api/apps/prompt", s.appPrompt)
 	s.profileRoutes()
 }
 
@@ -330,6 +331,24 @@ func (s *Server) benchPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"prompt": bench.BenchPrompt(s.profiles.Default().ByIDList())})
 }
 
+// appPrompt returns the bench prompt filled in from an app's description, to
+// paste into any assistant (Copy prompt).
+func (s *Server) appPrompt(w http.ResponseWriter, r *http.Request) {
+	var req bench.AppPrompt
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Description) == "" {
+		writeError(w, http.StatusBadRequest, "the app needs a name and a description")
+		return
+	}
+	if req.Levels < 0 || req.Levels > bench.MaxLevel || req.Categories < 0 || req.Categories > 12 || req.PerCell < 0 || req.PerCell > 10 {
+		writeError(w, http.StatusBadRequest, "size out of range")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prompt": bench.BenchPromptFor(s.profiles.Default().ByIDList(), &req)})
+}
+
 func nonNil(s []string) []string {
 	if s == nil {
 		return []string{}
@@ -390,6 +409,10 @@ func (s *Server) createProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if c.DryRun {
+		writeJSON(w, http.StatusOK, map[string]any{"dry_run": true, "report": rep})
+		return
+	}
 	s.cfg.Log.Info("profile created", "id", c.ID, "dir", lib.Dir())
 	writeJSON(w, http.StatusCreated, map[string]any{"profile": s.profileInfo(c.ID), "report": rep})
 }
@@ -410,12 +433,24 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct { // each field: absent = unchanged
-		Name         *string `json:"name"`
-		Description  *string `json:"description"`
-		SystemPrompt *string `json:"system_prompt"`
+		Name         *string         `json:"name"`
+		Description  *string         `json:"description"`
+		SystemPrompt *string         `json:"system_prompt"`
+		App          json.RawMessage `json:"app"` // null clears it
 	}
 	if !decodeBody(w, r, &req) {
 		return
+	}
+	if len(req.App) > 0 {
+		var app *bench.AppInfo
+		if err := json.Unmarshal(req.App, &app); err != nil {
+			writeError(w, http.StatusBadRequest, "app: "+err.Error())
+			return
+		}
+		if err := lib.SetApp(app); err != nil {
+			libraryError(w, err)
+			return
+		}
 	}
 	if req.Name != nil || req.Description != nil {
 		_, meta := lib.Snapshot()
