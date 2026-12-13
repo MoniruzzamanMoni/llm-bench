@@ -50,6 +50,22 @@ After the second review (2026-11-27):
     gitask app's bench) was imported as `git-helper`.
 - **Evaluate by AI** (a check scored by a judge model) is planned in [ai-check.md](ai-check.md), not built.
 
+After the third review (2026-12-13, branch `feature/ux-polish`):
+
+- **Colour schemes:** More → Colour scheme offers LLM Bench's own (the default) and the 15 MoniForge schemes from
+  moniforge.com and tools.moniforge.com, each in light and dark. Only the frame colours change; the layout and the data
+  colours (series, heat-map ramps) stay as they are. `scripts/make-schemes.py` generates the blocks in `app.css`.
+- **Result title:** Pick keeps the verdict ("Use gemma4:e4b."); every other tab shows the question it answers.
+- **Pick:** until the user moves a limit, the pass-rate and time limits start from the data (about 10 points under the
+  best pass rate, and the typical time of the models that reach it), so the first visit names a model. A local model
+  with an unknown size is no longer ruled out; it shows "size unknown" and stays off the trade-off chart.
+- **Home:** "Best on" says the scores combine every setting of a model, and its bars use the ranking's blue.
+- **Run setup:** numbered steps in the order the choices depend on each other: 1 Bench, 2 Levels, 3 Where, 4 Models.
+  Range presets the bench can't use (6–10 on a 3-level bench) are hidden.
+- **Polish:** the strength map hides categories no shown run has; runs and configurations show a pass-rate ring instead
+  of initials; a run's time sits under its pass rate; the dock's centre button says "Run".
+- **Phone:** the dock has small labels; on Result, Stage steps aside and the tabs and comparison chips scroll on one line.
+
 [design-system.md](design-system.md), the analysis of an earlier reference, is superseded by §1.
 
 **Words:**

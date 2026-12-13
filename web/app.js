@@ -471,7 +471,7 @@
     renderStageHud();
     if (top() === "result") { try { history.replaceState(null, "", "#" + routeOf("result")); } catch (e) { /* file URL */ } }
   }
-  // the Result card's header: the answer is the title
+  // the Result card's header: on Pick the answer is the title; on the other tabs, the question the tab answers
   function renderResultHead() {
     const n = MODEL ? MODEL.runs.length : 0;
     const set = state.filters.profile === "__all" ? "all benches" : profileLabel(state.filters.profile);
@@ -494,6 +494,7 @@
     const t = $("#result-title");
     if (!MODEL || !MODEL.results.length) { t.textContent = "No runs ticked yet."; return; }
     if (state.filters.profile === "__all") { t.textContent = "All benches, side by side."; return; }
+    if (tabOf(state.screen) !== "pick") { const sc = SCREENS.find((x) => x.id === state.screen); t.textContent = sc ? sc.title : ""; return; }
     const P = computePick();
     t.textContent = P.ok.length ? `Use ${P.ok[0].c.model}.` : P.cands.length ? "Nothing fits your limits." : "No answers in these filters.";
   }
@@ -586,6 +587,20 @@
   }
   // ---------------------------------------------------------------- recommendation
   const rec = Object.assign({ maxGB: 8, maxSec: 10, minAcc: 85, cloud: false, minN: 20 }, store.get("rec", {}));
+  // Until the user sets a limit, the pass-rate and time limits start from the data, so the first visit to Pick
+  // names a model instead of "Nothing fits": about 10 points under the best pass rate, and the typical time of
+  // the models that reach it.
+  let recFromData = store.get("rec", null) == null;
+  function seedRecFromData() {
+    if (!recFromData) return;
+    const cs = CONFIGS.filter((c) => c.stats.attempted > 0 && (rec.cloud || isLocal(c)));
+    if (!cs.length) return;
+    const best = Math.max(...cs.map((c) => c.stats.acc)) * 100;
+    rec.minAcc = Math.max(50, Math.floor((best - 10) / 5) * 5);
+    const times = cs.filter((c) => c.stats.acc * 100 >= rec.minAcc).map((c) => c.stats.avgSec).sort((a, b) => a - b);
+    const typical = times.length ? times[Math.floor((times.length - 1) / 2)] : rec.maxSec;
+    rec.maxSec = TIME_STOPS.find((t) => t >= typical) || TIME_STOPS[TIME_STOPS.length - 1];
+  }
   let OLLAMA_SIZES = null; // installed model -> bytes, a fallback for runs without a model record
   async function loadOllamaSizes() {
     if (STATIC || OLLAMA_SIZES) return;
@@ -613,13 +628,13 @@
   const TIME_STOPS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90, 120, 180, 300, 600];
   const nearestStop = (stops, v) => stops.reduce((bi, s, i) => (Math.abs(s - v) < Math.abs(stops[bi] - v) ? i : bi), 0);
   const recSync = []; // copy rec into the limit controls
-  function renderRecommendation() { renderRecLimits(); renderRecResult(false); }
+  function renderRecommendation() { seedRecFromData(); renderRecLimits(); renderRecResult(false); }
   function renderRecLimits() {
     const lim = $("#rec-limits");
     if (lim.dataset.ready) { recSync.forEach((f) => f()); return; }
     lim.dataset.ready = "1";
     lim.innerHTML = "";
-    const changed = () => { store.set("rec", rec); renderRecResult(true); };
+    const changed = () => { recFromData = false; store.set("rec", rec); renderRecResult(true); };
     const row = (label, key, stops, unit, min, max, step) => {
       const range = h("input", { type: "range", min: 0, max: stops ? stops.length - 1 : max, step: 1, "aria-label": label });
       const box = h("input", { type: "number", min, max, step, "aria-label": label + " (" + unit + ")" });
@@ -657,6 +672,7 @@
   }
   // computePick: which configurations meet the limits, smallest first. Used by Pick, the Result title and Home.
   function computePick() {
+    seedRecFromData();
     // at least 20 answers, or every task of a smaller bench
     const nTasks = new Set(CONFIGS.flatMap((c) => c.rows.filter((r) => !r.skipped && !r.error).map((r) => r.task_id))).size;
     const minN = Math.max(1, Math.min(rec.minN, nTasks));
@@ -664,7 +680,6 @@
       const size = sizeOf(c), local = isLocal(c);
       const fails = [];
       if (!local && !rec.cloud) fails.push("cloud");
-      if (local && size == null) fails.push("size unknown");
       if (size != null && Math.round(size / 1e8) / 10 > rec.maxGB) fails.push("too big"); // compare what is shown (one decimal)
       if (c.stats.avgSec > rec.maxSec) fails.push("too slow");
       if (c.stats.acc * 100 < rec.minAcc) fails.push("pass rate too low");
@@ -694,7 +709,7 @@
       return;
     }
     const line = (x) => [h("b", null, x.c.model), ` (${cfgWords(x.c)}): `,
-      h("b", null, pct(x.c.stats.acc)), ` (range ${rangeText(x.c.stats.ci)}), ${secs(x.c.stats.avgSec)} per answer`, x.size ? `, ${gb(x.size)}` : ", cloud"];
+      h("b", null, pct(x.c.stats.acc)), ` (range ${rangeText(x.c.stats.ci)}), ${secs(x.c.stats.avgSec)} per answer`, x.size ? `, ${gb(x.size)}` : x.local ? ", size unknown" : ", cloud"];
     // what the closest model misses, in the user's own units
     const missText = (x) => x.fails.map((f) => {
       if (f === "too big") return `${gb(x.size)}, over your ${rec.maxGB} GB by ${(x.size / 1e9 - rec.maxGB).toFixed(1)} GB`;
@@ -715,7 +730,7 @@
         h("div", { class: "hero-model" }, best.c.model),
         h("div", { class: "hero-stats" }, accEl,
           stat(secs(best.c.stats.avgSec), "per answer"),
-          stat(best.size ? gb(best.size) : "cloud", best.size ? "model size" : "no download"),
+          stat(best.size ? gb(best.size) : best.local ? "–" : "cloud", best.size ? "model size" : best.local ? "size unknown" : "no download"),
           stat(String(best.c.stats.attempted), "answers")),
         alt && alt.c.stats.ci[0] > best.c.stats.ci[1]
           ? h("p", { class: "hero-foot" }, "Clearly more accurate within your limits: ", ...line(alt), ".")
@@ -763,8 +778,8 @@
     if (!front.length) notes.append(h("p", { class: "muted small" }, rec.cloud
       ? `Nothing to compare: no configuration has ${minN} or more answers with a known size.`
       : `Nothing to compare: no local configuration has a known size and ${minN} or more answers. Turn on “Include cloud models” to compare cloud ones.`));
-    const unknown = cands.filter((x) => x.fails.includes("size unknown")).length;
-    if (unknown) notes.append(h("p", { class: "muted small" }, `${unknown} local configuration${unknown > 1 ? "s have" : " has"} no known size (runs made before model records, and the model is no longer installed); they are left out.`));
+    const unknown = cands.filter((x) => x.local && x.size == null).length;
+    if (unknown) notes.append(h("p", { class: "muted small" }, `${unknown} local configuration${unknown > 1 ? "s have" : " has"} no known size (runs made before model records, and the model isn't installed), so ${unknown > 1 ? "they're" : "it's"} left off the chart. ${unknown > 1 ? "They" : "It"} can still be picked.`));
     drawPareto(sized, front, ok[0] || null, live);
   }
 
@@ -1189,7 +1204,8 @@
   function renderCatHeat() {
     const box = $("#heat-cat");
     box.innerHTML = "";
-    const cats = CATS.filter((c) => state.filters.cats.has(c));
+    // only categories some configuration answered (merged benches bring categories no shown run has)
+    const cats = CATS.filter((c) => state.filters.cats.has(c) && CONFIGS.some((x) => x.stats.byCat[c]));
     const t = h("table", { class: "heat" });
     t.append(h("thead", null, h("tr", null, h("th"), cats.map((c) => h("th", null, CAT_LABEL[c])), h("th", null, "All"))));
     const tb = h("tbody");
@@ -1504,7 +1520,7 @@
     for (const c of CONFIGS) {
       const on = state.compare.includes(c.key);
       box.append(tile({
-        mono: mono(c.model), monoColor: on ? colorOf(c.key) : null, title: c.model,
+        ring: { rate: c.stats.acc, color: on ? colorOf(c.key) : null }, title: c.model,
         sub: `${cfgWords(c)} · ${c.stats.attempted} answers` + (c.stats.errors ? ` · ${c.stats.errors} error${c.stats.errors === 1 ? "" : "s"}` : ""),
         end: [pct(c.stats.acc), secs(c.stats.avgSec) + " per answer"], onclick: () => openModelDetail(c.key),
       }));
@@ -1639,10 +1655,12 @@
       const sets = (r.profiles && r.profiles.length ? r.profiles : ["default"]).map(profileLabel).join(", ");
       const models = r.models || [];
       const t = tile({
-        mono: mono(r.provider), title: r.name || r.id,
+        ring: { rate: r.scored ? r.passed / r.scored : 0 }, title: r.name || r.id,
+        // the time sits under the pass rate, so the line above never wraps mid-way; progress only shows when unfinished
         sub: [sets, models.length > 2 ? `${models.slice(0, 2).join(", ")} +${models.length - 2}` : models.join(", "), levelSpan(r.levels || []),
-          r.status !== "done" ? r.status : "", created ? created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""].filter(Boolean).join(" · "),
-        end: [r.scored ? pct(r.passed / r.scored) : "–", `${r.done}/${r.total || r.done}` + (r.errors ? ` · ${r.errors} errors` : "")],
+          r.status !== "done" ? r.status : "", r.total && r.done < r.total ? `${r.done}/${r.total} answered` : ""].filter(Boolean).join(" · "),
+        end: [r.scored ? pct(r.passed / r.scored) : "–", [created ? created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }).replace(/\s/g, "\u00a0") : "",
+          r.errors ? `${r.errors}\u00a0errors` : ""].filter(Boolean).join(" · ")],
         onclick: () => openRun(r.id),
         menu: [["Open the result", () => openRun(r.id)],
           !STATIC && r.resumable && r.status !== "running" ? [`Resume: re-send ${r.resumable}`, () => resumeRun(r.id, r.name)] : null,
@@ -1774,6 +1792,11 @@
     box.innerHTML = "";
     const { levels, counts } = runLevels();
     if (!levels.length) box.append(h("span", { class: "muted small" }, "The task library is empty. Add tasks under Tasks."));
+    // range presets only when the bench has those levels ("6–10" means nothing on a 3-level bench)
+    for (const b of $$("#run-form .presets [data-levels]")) {
+      const v = b.dataset.levels, want = v === "all" ? levels : v.includes("-") ? levels.filter((l) => l >= +v.split("-")[0] && l <= +v.split("-")[1]) : levels.filter((l) => l === +v);
+      b.hidden = v !== "all" && (!want.length || want.length === levels.length);
+    }
     const names = new Map(((state.info && state.info.level_info) || []).map((x) => [x.level, x.name]));
     for (const l of levels) box.append(h("button", { type: "button", class: "chip", "aria-pressed": runForm.levels.has(l) ? "true" : "false",
       title: [names.get(l), counts[l] != null ? `${counts[l]} tasks` : ""].filter(Boolean).join(" · ") || null,
@@ -2938,7 +2961,7 @@
       main.disabled = false;
     } else {
       main.dataset.mode = "new";
-      main.append(icon("plus"));
+      main.append(icon("plus"), h("span", null, "Run"));
       main.setAttribute("aria-label", "Run a bench");
       main.disabled = false;
     }
@@ -2952,7 +2975,14 @@
     const el = h("div", { class: "tile" + (click ? " click" : "") + (o.disabled ? " disabled" : ""), role: click ? "button" : null, tabindex: click ? "0" : null,
       "aria-pressed": o.check != null ? (o.check ? "true" : "false") : null });
     if (o.check != null) el.append(h("span", { class: "tile-check" + (o.check ? " on" : ""), "aria-hidden": "true" }, o.check ? "✓" : ""));
-    if (o.icon || o.mono != null) {
+    if (o.ring) {
+      // the pass rate as a ring: says more than initials did
+      const rate = Math.max(0, Math.min(1, o.ring.rate || 0)), C = 2 * Math.PI * 15;
+      const ic = h("span", { class: "ic rate-ring", "aria-hidden": "true" });
+      ic.innerHTML = `<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="ring-track"/><circle cx="18" cy="18" r="15" class="ring-fill"` +
+        ` style="stroke-dasharray:${(rate * C).toFixed(1)} ${C.toFixed(1)}${o.ring.color ? ";stroke:" + o.ring.color : ""}"/></svg>`;
+      el.append(ic);
+    } else if (o.icon || o.mono != null) {
       const ic = h("span", { class: "ic", "aria-hidden": "true", style: o.monoColor ? `background:${o.monoColor};color:#fff` : null });
       if (o.icon) ic.append(icon(o.icon)); else ic.textContent = o.mono;
       el.append(ic);
@@ -3049,7 +3079,7 @@
     const ranked = rows.filter((m) => m.n >= minN).sort((x, y) => y.p / y.n - x.p / x.n || y.n - x.n);
     const head = h("div", { class: "tile-head" },
       h("div", null, h("div", { class: "t-title" }, "Best on " + profileLabel(bench)),
-        h("div", { class: "t-sub" }, `Pass rate per model, over ${plural(benchRuns.length, "run")} of this bench`)),
+        h("div", { class: "t-sub" }, `Pass rate per model with all its settings combined, over ${plural(benchRuns.length, "run")} of this bench. The full ranking scores each setting on its own.`)),
       withRuns.length > 1 ? h("div", { class: "chips" }, withRuns.map((p) => h("button", { type: "button", class: "chip", "aria-pressed": p === bench ? "true" : "false",
         onclick: () => { state.homeBench = p; renderHome(); } }, profileLabel(p)))) : null);
     const list = h("div", { class: "mlist" });
@@ -3385,7 +3415,7 @@
     const all = configsOf(filtered(MODEL, true));
     for (const c of all) {
       const inc = !state.excluded.has(c.key), on = state.compare.includes(c.key);
-      box.append(tile({ check: inc, mono: mono(c.model), monoColor: on && inc ? colorOf(c.key) : null, title: c.model,
+      box.append(tile({ check: inc, ring: { rate: c.stats.acc, color: on && inc ? colorOf(c.key) : null }, title: c.model,
         sub: `${cfgWords(c)} · ${c.stats.attempted} answers`, end: [pct(c.stats.acc), secs(c.stats.avgSec)],
         onclick: () => { inc ? state.excluded.add(c.key) : state.excluded.delete(c.key); MATRIX = null; renderModelsCard(); },
         star: { on: on && inc, onclick: () => { state.excluded.delete(c.key); toggleCompare(c.key); } } }));
@@ -3393,6 +3423,22 @@
     const n = all.filter((c) => !state.excluded.has(c.key)).length;
     $("#models-count").textContent = `${n} of ${all.length} included · ${state.compare.length} compared`;
     $("#models-next").disabled = !n;
+  }
+
+  // ---- colour schemes: the app's own (sage and terracotta) plus the 15 MoniForge schemes. Layout never changes;
+  // only the frame colours do. Data colours stay fixed so charts read the same in every scheme.
+  const SCHEMES = [["","LLM Bench","#886653","#36463b","#c08a6c","#dce5da"],["verdure","Verdure","#141a14","#8ec78e","#f2ede6","#2d5a2d"],["coastal-mist","Coastal Mist","#16242a","#b0d0c5","#e8edf0","#2a4250"],["heritage-cedar","Heritage Cedar","#1f140e","#dba887","#f4ecdc","#5e382a"],["mineral-indigo","Mineral Indigo","#0f1e3a","#b5cce8","#efe9da","#15294a"],["wintergreen-tundra","Wintergreen Tundra","#14201e","#caddd8","#f0e8d8","#3d5848"],["vault-navy","Vault Navy","#0a1322","#b5cce8","#f2eee6","#0a1a30"],["federal-slate","Federal Slate","#131c26","#b8cce0","#eeede8","#152634"],["crimson-ledger","Crimson Ledger","#1f1414","#dba8b5","#f0eae0","#4e1e22"],["clinical-sage","Clinical Sage","#10231f","#c5ddd0","#f4f8f4","#2a5a52"],["sun-bleached-sand","Sun Bleached Sand","#2e1b14","#f0aa9d","#f5ecd8","#844538"],["petal-champagne","Petal Champagne","#2e1820","#e8c0cc","#f8f0ec","#5a3340"],["atelier-ochre","Atelier Ochre","#2a1b10","#e8b898","#f5efe3","#6a3823"],["workshop-graphite","Workshop Graphite","#14141a","#dcdce0","#eeeae2","#1f1f23"],["studio-aubergine","Studio Aubergine","#20141a","#d8bfd0","#f5f0ec","#2a1b28"],["onyx-plasma","Onyx Plasma","#0f0f1a","#c0b5e0","#f5f3f0","#10101d"]];
+  function applyScheme(id) {
+    const root = document.documentElement;
+    if (id && SCHEMES.some((x) => x[0] === id)) root.dataset.scheme = id; else delete root.dataset.scheme;
+    if (MODEL && top() === "result") renderDashboard();
+    if (top() === "more") renderMore();
+  }
+  function schemePicker() {
+    const cur = store.get("scheme", ""), dark = document.documentElement.dataset.themeResolved === "dark";
+    return h("div", { class: "scheme-grid", role: "group", "aria-label": "Colour scheme" }, SCHEMES.map(([id, name, d1, d2, l1, l2]) =>
+      h("button", { type: "button", class: "scheme", "aria-pressed": cur === id ? "true" : "false", onclick: () => { store.set("scheme", id); applyScheme(id); } },
+        h("span", { class: "scheme-sw", "aria-hidden": "true" }, h("i", { style: "background:" + (dark ? d1 : l1) }), h("i", { style: "background:" + (dark ? d2 : l2) })), name)));
   }
 
   // ---- More: settings and app-wide tools
@@ -3404,6 +3450,8 @@
     box.append(tile({ icon: dark ? "moon" : "sun", title: "Appearance", sub: "Light, dark, or follow the system",
       end: h("div", { class: "seg" }, [["light", "Light"], ["dark", "Dark"], [null, "System"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": theme === v ? "true" : "false",
         onclick: () => { store.set("theme", v); applyTheme(v); } }, l))) }));
+    box.append(h("div", { class: "tile scheme-tile" }, h("div", { class: "t-main" }, h("div", { class: "t-title" }, "Colour scheme"),
+      h("div", { class: "t-sub" }, "LLM Bench's own, or one of the MoniForge schemes. Charts keep their colours.")), schemePicker()));
     box.append(tile({ icon: "display", title: "Stage mode", sub: "For the talk: larger type; ← and → step through the result (S)", onclick: () => setStage(true) }));
     const helpOn = document.documentElement.classList.contains("show-help");
     const sw = h("input", { type: "checkbox", class: "switch", checked: helpOn, "aria-label": "Show the help text", onchange: toggleHelp, onclick: (e) => e.stopPropagation() });
@@ -3583,6 +3631,7 @@
     for (const el of $$("[data-icon]")) el.prepend(icon(el.dataset.icon));
     for (const el of $$(".cv")) el.tabIndex = -1;
     applyTheme(store.get("theme", null));
+    applyScheme(store.get("scheme", ""));
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(store.get("theme", null)));
     if (store.get("help", false)) document.documentElement.classList.add("show-help");
     for (const b of $$("[data-back]")) b.onclick = back;

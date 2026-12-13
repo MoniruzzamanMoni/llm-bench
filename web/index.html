@@ -197,7 +197,12 @@
     </header>
     <div class="cv-body">
       <form class="tiles" id="run-form" autocomplete="off">
+        <div class="tile tile-col">
+          <div class="tile-head"><span class="t-title">1 · Bench <span class="muted" id="profile-count"></span></span></div>
+          <div class="pick-grid" id="run-profiles"></div>
+        </div>
         <div class="strip strip-wrap">
+          <span class="strip-label">2 · Levels</span>
           <div class="chips" id="level-chips" role="group" aria-label="Levels"></div>
           <div class="presets">
             <button type="button" data-levels="all">All</button>
@@ -207,7 +212,7 @@
           </div>
         </div>
         <div class="tile tile-col" id="where-tile">
-          <div class="tile-head"><span class="t-title">Where</span>
+          <div class="tile-head"><span class="t-title">3 · Where</span>
             <div class="actions">
               <div class="seg" id="where-seg" role="group" aria-label="Local or cloud">
                 <button type="button" data-kind="local" aria-pressed="true">This Mac</button>
@@ -226,17 +231,13 @@
           </div>
         </div>
         <div class="tile tile-col">
-          <div class="tile-head"><span class="t-title">Models <span class="muted" id="model-count"></span></span>
+          <div class="tile-head"><span class="t-title">4 · Models <span class="muted" id="model-count"></span></span>
             <input type="search" id="model-search" placeholder="Filter models…" aria-label="Filter models"></div>
           <div class="pick-grid" id="model-list"><div class="muted">Loading…</div></div>
           <div class="add-model">
             <input type="text" id="model-add" placeholder="Model ID not listed? Type it here" spellcheck="false" aria-label="Model ID">
             <button type="button" id="model-add-btn">Add</button>
           </div>
-        </div>
-        <div class="tile tile-col">
-          <div class="tile-head"><span class="t-title">Bench <span class="muted" id="profile-count"></span></span></div>
-          <div class="pick-grid" id="run-profiles"></div>
         </div>
         <div class="tile tile-col">
           <div class="settings-row">
