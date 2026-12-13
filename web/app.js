@@ -1620,6 +1620,7 @@
     }
     const res = await api("/api/runs");
     state.runsMeta = res.runs || [];
+    ACROSS = null;
     const ids = new Set(state.runsMeta.map((r) => r.id));
     for (const id of [...state.selectedRuns]) if (!ids.has(id)) state.selectedRuns.delete(id);
     if (!state.selectedRuns.size && !store.get("selectedTouched", false)) {
@@ -1868,7 +1869,7 @@
     const sel = $("#provider-select");
     sel.innerHTML = "";
     const provs = (state.info && state.info.providers) || [{ name: "ollama", label: "Ollama (local)", local: true }];
-    for (const p of provs) if (providerKind(p) === kind) sel.append(h("option", { value: p.name }, p.label + (p.key_set ? " ✓" : "")));
+    for (const p of provs) if (!p.builder_only && providerKind(p) === kind) sel.append(h("option", { value: p.name }, p.label + (p.key_set ? " ✓" : "")));
     for (const b of $$("#where-seg button")) b.setAttribute("aria-pressed", b.dataset.kind === kind ? "true" : "false");
   }
   function selectKind(kind) {
@@ -2830,6 +2831,8 @@
     models: { label: "Choose models", tab: "runs" },
     result: { label: "Result", tab: "runs" },
     more: { label: "More", tab: "more" },
+    newapp: { label: () => (na.edit ? "Describe" : "New app"), tab: "home" },
+    across: { label: "Models across apps", tab: "home" },
   };
   const STATIC_CARDS = ["home", "runs", "custom", "models", "result", "more"]; // a report has no server: no benches, no runs
   const STACK = [];
@@ -2890,13 +2893,15 @@
       home: renderHome, benches: renderBenches, newbench: renderNewBench, bench: renderBenchCard, level: renderLevel,
       meta: () => (lib.data ? Promise.resolve() : loadLibrary()).then(() => { renderLibLevels(); renderLibCats(); }).catch((e) => toast(e.message)),
       run: renderRunCard, running: renderProgress, runs: renderRuns, custom: renderCustom, models: renderModelsCard, result: renderDashboard, more: renderMore,
+      newapp: renderNewApp, across: renderAcross,
     }[id];
     if (f) f();
   }
   function routeOf(id) {
     const b = "bench/" + encodeURIComponent(lib.profile);
     return { bench: b, level: `${b}/level/${state.level}`, meta: `${b}/meta`, newbench: "benches/new", runs: "results",
-      custom: "results/custom", models: "results/models", result: "result/" + state.screen }[id] || id;
+      custom: "results/custom", models: "results/models", result: "result/" + state.screen,
+      newapp: na.edit ? "app/" + encodeURIComponent(na.edit) : "apps/new" }[id] || id;
   }
   // go: a route (the hash) → a whole stack. Old links (#dashboard, #runs, #history, #tasks, #results/<tab>) still work.
   function go(route) {
@@ -2917,6 +2922,9 @@
     else if (a === "results" || a === "runs" || a === "history") ids = ["home", "runs"];
     else if (a === "result" || a === "dashboard") { screen(b); ids = ["home", "runs", "result"]; }
     else if (a === "more") ids = ["home", "more"];
+    else if (a === "across") ids = ["home", "across"];
+    else if (a === "apps" && b === "new") { na.edit = null; fillApp(); ids = ["home", "newapp"]; }
+    else if (a === "app" && b && profileById(b)) { na.edit = b; fillApp(); ids = ["home", "newapp"]; }
     setStack(ids);
   }
   function setLibProfile(id) {
@@ -2948,6 +2956,11 @@
       main.append(icon("play"), h("span", null, "Start"), h("kbd", null, "⌘↩"));
       main.setAttribute("aria-label", "Start the run");
       main.disabled = !!(state.active && !state.active.id);
+    } else if (id === "newapp") {
+      main.dataset.mode = "app";
+      main.append(icon("check"), h("span", null, na.edit ? "Save" : "Create"));
+      main.setAttribute("aria-label", na.edit ? "Save the app" : "Create the app");
+      main.disabled = !(state.info && state.info.profiles_enabled);
     } else if (id === "newbench") {
       main.dataset.mode = "create";
       main.append(icon("check"), h("span", null, "Create"));
@@ -3023,6 +3036,7 @@
     return true;
   }
   function renderHome() {
+    renderHomeApps();
     const st = $("#home-status");
     st.innerHTML = "";
     if (STATIC) st.append(h("span", { class: "conn" }, "Offline report"));
@@ -3057,7 +3071,7 @@
     const box = $("#home-models");
     box.innerHTML = "";
     const withRuns = [...new Set(runs.flatMap(setsOf))];
-    if (!withRuns.length) return;
+    if (!withRuns.length || !STATIC) return;
     if (!withRuns.includes(state.homeBench)) state.homeBench = newest ? setsOf(newest)[0] : withRuns[0];
     const bench = state.homeBench;
     const benchRuns = runs.filter((r) => setsOf(r).includes(bench));
@@ -3108,6 +3122,458 @@
     await ensureLoaded();
     MODEL = null;
     setStack(["home", "runs", "result"]);
+  }
+
+  // ---- Apps (v2): an app is a bench with a description. Home shows each one with its four steps
+  // (Describe, Bench, Run, Results) and the next thing to do; every step stays clickable.
+  const na = { edit: null, levels: 5, cats: 4, per: 2, check: 0, skip: false };
+  let ACROSS = null, acrossLoading = null;
+  function loadAcross(force) {
+    if (STATIC) return Promise.resolve(null);
+    if (ACROSS && !force) return Promise.resolve(ACROSS);
+    if (!acrossLoading) acrossLoading = api("/api/across").then((j) => { ACROSS = j; return j; }).finally(() => { acrossLoading = null; });
+    return acrossLoading;
+  }
+  const jsonPost = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const claudeCodeOn = () => !!store.get("claudeCode", false);
+  const profileById = (id) => infoProfiles().find((p) => p.id === id);
+  async function refreshInfo() {
+    try { state.info = await api("/api/info"); applyInfo(); } catch (e) { /* keep the old info */ }
+  }
+  // the builder list is cloud first: your own Claude Code (when turned on in More), the Claude API, OpenRouter, other clouds, then this machine
+  function builderProviders() {
+    const list = ((state.info && state.info.providers) || []).filter((p) => !p.opt_in || (claudeCodeOn() && p.available));
+    const rank = (p) => (p.name === "claude-code" ? 0 : p.name === "anthropic" ? 1 : p.name === "openrouter" ? 2 : !p.local ? 3 : 4);
+    return list.slice().sort((a, b) => rank(a) - rank(b));
+  }
+  function defaultBuilder() {
+    const list = builderProviders();
+    const p = list.find((x) => x.name === "claude-code") || list.find((x) => !x.local && x.key_set) || list.find((x) => x.name === "ollama") || list[0];
+    return p ? { provider: p.name, model: p.name === "claude-code" ? "sonnet" : "" } : null;
+  }
+
+  function appSteps(p) {
+    const runs = state.runsMeta.filter((r) => r.status !== "running" && setsOf(r).includes(p.id));
+    const described = !!(p.description && p.description.trim());
+    const nl = Object.keys(p.levels || {}).length;
+    let best = null;
+    for (const row of (ACROSS && ACROSS.rows) || []) {
+      const c = row.cells[p.id];
+      if (!c || c.scored < 10) continue;
+      const rate = c.passed / c.scored;
+      if (!best || (c.current && !best.current) || (c.current === best.current && rate > best.rate)) best = { row, rate, current: c.current };
+    }
+    const steps = [
+      { id: "describe", title: "Describe", done: described,
+        sub: !described ? (p.writable === false ? "built-in" : "add a description") : p.app && p.app.reply_format ? "replies: " + excerpt(p.app.reply_format, 32) : "described" },
+      { id: "bench", title: "Bench", done: p.tasks > 0, sub: p.tasks ? `${plural(p.tasks, "task")} · ${plural(nl, "level")}` : "not written yet" },
+      { id: "run", title: "Run", done: runs.length > 0, sub: runs.length ? "last " + ago(runs[0].created) : "not run yet" },
+      { id: "results", title: "Results", done: !!best, sub: best ? `${best.row.model} · ${pct(best.rate)}` : runs.length ? "open the runs" : "nothing yet" },
+    ];
+    const next = steps.find((s) => !s.done && !(s.id === "describe" && p.writable === false) && !(s.id === "results" && runs.length));
+    return { steps, next, runs };
+  }
+  function appCard(p) {
+    const { steps, next, runs } = appSteps(p);
+    const act = {
+      describe: () => openApp(p.id),
+      bench: () => { if (p.tasks) { setLibProfile(p.id); setStack(["home", "benches", "bench"]); } else openApp(p.id, true); },
+      run: () => runBench(p.id),
+      results: () => (runs.length ? openBenchResult(p.id, runs) : runBench(p.id)),
+    };
+    const label = { describe: "Describe the app", bench: "Make the bench", run: "Run it", results: "See results" };
+    const action = next || steps[3];
+    const list = h("ol", { class: "app-steps" }, steps.map((s, i) => h("li", null,
+      h("button", { type: "button", class: "app-step" + (s.done ? " done" : "") + (next && next.id === s.id ? " next" : ""), onclick: act[s.id],
+        "aria-label": `Step ${i + 1}, ${s.title}: ${s.sub}${s.done ? ", done" : ""}` },
+      h("span", { class: "n", "aria-hidden": "true" }, h("span", { class: "dot" }), String(i + 1)),
+      h("span", { class: "s-title" }, s.title), h("span", { class: "s-sub" }, s.sub)))));
+    const menu = [["Describe…", act.describe], p.tasks ? ["Open the bench", () => { setLibProfile(p.id); setStack(["home", "benches", "bench"]); }] : null,
+      ["Run this bench", act.run], runs.length ? ["See results", act.results] : null];
+    return h("div", { class: "tile tile-col app-card" },
+      h("div", { class: "app-head" },
+        h("div", null, h("div", { class: "t-title" }, p.name || p.id),
+          h("div", { class: "t-sub" }, p.description ? excerpt(p.description, 120) : p.default ? "The built-in bench: general skills, from easy to hard." : "No description yet.")),
+        h("button", { type: "button", class: "kebab", "aria-label": "More actions for " + (p.name || p.id), "aria-haspopup": "true",
+          onclick: (e) => openMenu(e.currentTarget, menu, "tile") }, icon("more"))),
+      list,
+      h("div", { class: "app-foot" },
+        h("span", { class: "t-small" }, next ? "Next: " + label[next.id].toLowerCase() : `${plural(runs.length, "run")} so far`),
+        h("button", { type: "button", class: next ? "primary" : "", onclick: act[action.id] }, label[action.id])));
+  }
+  function renderHomeApps() {
+    const box = $("#home-apps");
+    box.innerHTML = "";
+    $("#home-app-actions").hidden = !!STATIC;
+    if (STATIC) { $("#home-title").textContent = "Your benches, in focus."; return; }
+    const enabled = !!(state.info && state.info.profiles_enabled);
+    $("#app-new").disabled = !enabled;
+    $("#app-new").title = enabled ? "Describe a new app and make its bench" : "Start the app with -profiles <folder> to add apps.";
+    const finished = state.runsMeta.filter((r) => r.status !== "running");
+    $("#across-open").disabled = !finished.length;
+    const profs = infoProfiles().slice().sort((a, b) => (a.default ? 1 : 0) - (b.default ? 1 : 0) ||
+      (b.description ? 1 : 0) - (a.description ? 1 : 0) || String(a.name || a.id).localeCompare(String(b.name || b.id)));
+    for (const p of profs) box.append(appCard(p));
+    if (!ACROSS && finished.length) loadAcross().then(() => { if (top() === "home") renderHomeApps(); }).catch(() => { /* the cards work without it */ });
+  }
+
+  // ---- Describe: a new app, or an existing one (name, description, details, size, builder), then make its bench
+  function openApp(id, toBench) {
+    na.edit = id || null;
+    fillApp();
+    openCard("newapp");
+    if (toBench) requestAnimationFrame(() => $("#na-bench").scrollIntoView({ block: "start" }));
+  }
+  function fillApp() {
+    $("#na-form").reset();
+    const p = na.edit ? profileById(na.edit) : null;
+    const app = (p && p.app) || {}, gen = app.generation || {};
+    na.levels = gen.levels || 5; na.cats = gen.categories || 4; na.per = gen.per_cell || 2; na.skip = false;
+    na.builder = gen.builder || defaultBuilder();
+    $("#na-name").value = p ? p.name || p.id : "";
+    $("#na-desc").value = (p && p.description) || "";
+    $("#na-sys").value = (p && p.system_prompt) || "";
+    $("#na-samples").value = app.samples || "";
+    $("#na-format").value = app.reply_format || "";
+    $("#na-more").open = !!(app.samples || app.reply_format || (p && p.system_prompt));
+    $("#na-check").textContent = $("#na-error").textContent = $("#na-test-status").textContent = "";
+    const hasTasks = !!(p && p.tasks);
+    $("#na-bench").hidden = hasTasks;
+    $("#na-size").hidden = hasTasks;
+    $("#na-note").textContent = hasTasks ? `${p.name || p.id} already has a bench of ${plural(p.tasks, "task")}. Open it from the app card to change its tasks.` : "";
+    $("#na-crumb").textContent = p ? "APP · " + (p.name || p.id).toUpperCase() : "NEW APP";
+    $("#na-title").textContent = p ? `Describe ${p.name || p.id}.` : "Describe the app you’re building.";
+    $("#na-save").textContent = p ? "Save" : "Create app";
+  }
+  function renderNewApp() {
+    $("#na-levels").textContent = na.levels; $("#na-cats").textContent = na.cats; $("#na-per").textContent = na.per;
+    $("#na-total").textContent = plural(na.levels * na.cats * na.per, "task") + " in all";
+    const sel = $("#na-builder-provider"), list = builderProviders();
+    sel.innerHTML = "";
+    for (const p of list) sel.append(h("option", { value: p.name }, p.label + (p.needs_key && !p.key_set ? " · key not set" : "")));
+    const cur = na.builder || defaultBuilder();
+    if (cur && list.some((p) => p.name === cur.provider)) { sel.value = cur.provider; $("#na-builder-model").value = cur.model || ""; }
+    builderChanged(false);
+  }
+  function builderChanged(clearModel) {
+    const p = builderProviders().find((x) => x.name === $("#na-builder-provider").value) || {};
+    if (clearModel) $("#na-builder-model").value = p.name === "claude-code" ? "sonnet" : "";
+    const where = p.name === "claude-code" ? "Your description goes to Anthropic through your own Claude Code, using your plan’s limits."
+      : p.local ? "Your description stays on this machine." : p.label ? `Your description is sent to ${p.label}.` : "";
+    const key = p.needs_key && !p.key_set ? ` Set ${p.key_env} before starting llm-bench.` : "";
+    $("#na-gen-note").textContent = where + key;
+    $("#na-test-status").textContent = "";
+    const dl = $("#na-builder-models");
+    dl.innerHTML = "";
+    if (!p.name || (p.needs_key && !p.key_set)) return;
+    api(`/api/models?provider=${encodeURIComponent(p.name)}`).then((res) => {
+      if ($("#na-builder-provider").value !== p.name) return;
+      for (const m of (res.models || []).slice(0, 400)) dl.append(h("option", { value: m.id }, m.name && m.name !== m.id ? m.name : ""));
+    }).catch(() => { /* type a model id instead */ });
+  }
+  async function testBuilder() {
+    const st = $("#na-test-status"), provider = $("#na-builder-provider").value, model = $("#na-builder-model").value.trim();
+    if (!model) { st.textContent = "Type or pick a model first."; $("#na-builder-model").focus(); return; }
+    st.textContent = "Testing…";
+    $("#na-test").disabled = true;
+    try {
+      const r = await api("/api/providers/test", jsonPost({ provider, model }));
+      st.textContent = r.ok ? `Works: it replied “${excerpt(r.reply, 40)}” in ${secs(r.seconds)}.` : "Didn’t work: " + r.error;
+    } catch (e) { st.textContent = "Didn’t work: " + e.message; } finally { $("#na-test").disabled = false; }
+  }
+  function uniqueAppId(name) {
+    const taken = new Set(infoProfiles().map((p) => p.id));
+    const base = slug(name) || "app";
+    let id = base;
+    for (let i = 2; taken.has(id); i++) id = base.slice(0, 36) + "-" + i;
+    return id;
+  }
+  function appFields() {
+    const p = na.edit ? profileById(na.edit) : null, old = (p && p.app) || {};
+    const model = $("#na-builder-model").value.trim();
+    return {
+      name: $("#na-name").value.trim(), description: $("#na-desc").value.trim(), system_prompt: $("#na-sys").value.trim(),
+      app: { ...old, samples: $("#na-samples").value.trim(), reply_format: $("#na-format").value.trim(),
+        generation: { ...(old.generation || {}), builder: model ? { provider: $("#na-builder-provider").value, model } : undefined,
+          levels: na.levels, categories: na.cats, per_cell: na.per } },
+    };
+  }
+  async function copyAppPrompt() {
+    const f = appFields(), err = $("#na-error");
+    err.textContent = "";
+    if (!f.name || !f.description) { err.textContent = "Give the app a name and say what it should do first: the prompt is made from them."; return; }
+    let text;
+    try {
+      text = (await api("/api/apps/prompt", jsonPost({ id: na.edit || uniqueAppId(f.name), name: f.name, description: f.description, system_prompt: f.system_prompt,
+        samples: f.app.samples, reply_format: f.app.reply_format, levels: na.levels, categories: na.cats, per_cell: na.per }))).prompt;
+    } catch (e) { err.textContent = e.message; return; }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Prompt copied. Paste it into ChatGPT or claude.ai, then paste the whole reply here.");
+    } catch (e) {
+      const area = h("textarea", { rows: 18, class: "mono", readonly: true, spellcheck: "false" });
+      area.value = text;
+      const note = h("span", { class: "muted small" });
+      openDialog("Prompt for your app", h("div", { class: "tiles" }, h("p", { class: "muted small" }, "Copy it, paste it into ChatGPT, claude.ai or any assistant, then paste the reply back."), area),
+        [note, h("button", { type: "button", class: "primary", onclick: () => { area.select(); document.execCommand("copy"); note.textContent = "Copied ✓"; } }, "Copy")], true);
+      area.select();
+    }
+  }
+  // the pasted reply is checked as you paste, without creating anything
+  const checkReply = debounce(async () => {
+    const text = $("#na-reply").value.trim(), out = $("#na-check"), n = ++na.check;
+    na.skip = false;
+    if (!text) { out.textContent = ""; return; }
+    out.textContent = "Checking…";
+    let res, j = {};
+    try {
+      res = await fetch("/api/profiles", jsonPost({ id: "check-" + Math.random().toString(36).slice(2, 8), dry_run: true, bundle: text }));
+      try { j = await res.json(); } catch (x) { /* not JSON */ }
+    } catch (e) { if (n === na.check) out.textContent = "Couldn’t check it: " + e.message; return; }
+    if (n !== na.check) return;
+    out.textContent = replySummary(res.ok, j);
+  }, 450);
+  function replySummary(ok, j) {
+    const rep = j.report;
+    if (ok && rep) {
+      const levels = (rep.new_levels || []).length, cats = (rep.new_categories || []).length;
+      return `✓ ${plural(rep.added.length, "task")}` + (levels ? ` in ${plural(levels, "level")}` : "") + (cats ? ` and ${plural(cats, "category", "categories")}` : "") + ". Ready.";
+    }
+    const issues = (rep && rep.errors) || [];
+    if (!issues.length) return j.error || "That doesn’t look like a bench yet.";
+    const bad = new Set(issues.filter((x) => x.index >= 0).map((x) => x.index)).size;
+    const whole = issues.some((x) => x.index < 0);
+    if (bad && !whole && rep.received > bad) {
+      na.skip = true;
+      return `${plural(rep.received - bad, "task")} are fine; ${plural(bad, "task")} will be left out (${excerpt(issues[0].message, 90)}).`;
+    }
+    return `${plural(issues.length, "problem")}: ${excerpt(issues[0].message, 140)}`;
+  }
+  async function saveApp(e) {
+    if (e) e.preventDefault();
+    const err = $("#na-error"), f = appFields();
+    err.textContent = "";
+    if (!f.name) { err.textContent = "Give the app a name."; $("#na-name").focus(); return; }
+    if (!f.description) { err.textContent = "Say what the app should do: the bench is written from it."; $("#na-desc").focus(); return; }
+    const reply = $("#na-bench").hidden ? "" : $("#na-reply").value.trim();
+    $("#na-save").disabled = true;
+    try {
+      let msg;
+      if (!na.edit) {
+        const body = { id: uniqueAppId(f.name), ...f, via: reply ? "copy-prompt" : "" };
+        if (reply) { body.bundle = reply; body.skip_invalid = na.skip; }
+        const res = await fetch("/api/profiles", jsonPost(body));
+        let j = {};
+        try { j = await res.json(); } catch (x) { /* not JSON */ }
+        if (!res.ok) { err.textContent = j.report ? "The reply can’t be used: " + replySummary(false, j) : j.error || "Could not create the app."; return; }
+        msg = `Created “${j.profile.name}”` + (j.report ? ` with ${plural(j.report.added.length, "task")}.` : ". Next: make its bench.");
+      } else {
+        const id = na.edit;
+        await api("/api/profiles/" + encodeURIComponent(id), { method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: f.name, description: f.description, system_prompt: f.system_prompt, app: f.app }) });
+        msg = `Saved ${f.name}.`;
+        if (reply) {
+          const res = await fetch(`/api/library/import?profile=${encodeURIComponent(id)}${na.skip ? "&skip_invalid=1" : ""}`, { method: "POST", body: reply });
+          let j = {};
+          try { j = await res.json(); } catch (x) { /* not JSON */ }
+          if (!res.ok) { err.textContent = "Saved the description, but the reply can’t be used: " + replySummary(false, j); await refreshInfo(); return; }
+          const added = j.report ? j.report.added.length : 0;
+          const app = { ...f.app, source: [...(f.app.source || []), { via: "copy-prompt", tasks: added, at: new Date().toISOString() }] };
+          // the assistant proposes a system prompt when none was given
+          let sys = f.system_prompt;
+          if (!sys) { const b = parseReply(reply); sys = (b && b.profile && b.profile.system_prompt) || ""; }
+          await api("/api/profiles/" + encodeURIComponent(id), { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ app, ...(sys ? { system_prompt: sys } : {}) }) });
+          msg = `Saved ${f.name} with ${plural(added, "task")}.`;
+        }
+      }
+      await refreshInfo();
+      ACROSS = null; MODEL = null;
+      toast(msg);
+      setStack(["home"]);
+    } catch (x) {
+      err.textContent = x.message;
+    } finally {
+      $("#na-save").disabled = false;
+    }
+  }
+  function parseReply(text) {
+    try { return JSON.parse(text); } catch (e) {
+      const m = String(text).match(/```(?:json)?[ \t]*\r?\n([\s\S]*?)```/);
+      if (m) try { return JSON.parse(m[1]); } catch (x) { /* not JSON */ }
+    }
+    return null;
+  }
+  function wireApps() {
+    $("#app-new").onclick = () => openApp(null);
+    $("#across-open").onclick = () => openCard("across");
+    $("#na-form").onsubmit = saveApp;
+    for (const b of $$("#na-form [data-na]")) b.onclick = () => {
+      const k = b.dataset.na, lim = { levels: [1, 10], cats: [1, 8], per: [1, 5] }[k];
+      na[k] = Math.max(lim[0], Math.min(lim[1], na[k] + Number(b.dataset.d)));
+      renderNewApp();
+    };
+    $("#na-builder-provider").onchange = () => builderChanged(true);
+    $("#na-builder-model").onchange = () => { $("#na-test-status").textContent = ""; };
+    $("#na-test").onclick = testBuilder;
+    $("#na-copy").onclick = copyAppPrompt;
+    $("#na-reply").oninput = checkReply;
+    $("#ax-shared").onchange = (e) => { store.set("axShared", e.target.checked); renderAcross(); };
+    $("#ax-best").onchange = (e) => { store.set("axBest", e.target.checked); renderAcross(); };
+    $("#ax-speed-app").onchange = () => renderAcrossSpeed();
+  }
+
+  // ---- Models across apps: a model × app heatmap, an overall table that is fair about coverage, speed, and a page per model
+  const modeLabel = (m) => (m === "on" ? "thinking" : m === "off" ? "no thinking" : "default thinking");
+  function axRowLabel(r, best) { return best ? r.model : `${r.model} · ${modeLabel(r.mode)} · ${r.variant === "example" ? "example" : "plain"}`; }
+  function axData() {
+    const best = $("#ax-best").checked;
+    let rows = ACROSS.rows;
+    if (best) {
+      // each model keeps, per app, its best setting there
+      const by = new Map();
+      for (const r of rows) {
+        const k = r.provider + "|" + r.model;
+        const m = by.get(k) || by.set(k, { key: k, provider: r.provider, model: r.model, size_bytes: r.size_bytes, cells: {} }).get(k);
+        for (const [app, c] of Object.entries(r.cells)) {
+          const o = m.cells[app];
+          if (!o || (c.current && !o.current) || (c.current === o.current && c.passed / c.scored > o.passed / o.scored)) m.cells[app] = c;
+        }
+      }
+      rows = [...by.values()];
+    }
+    const apps = ACROSS.apps.filter((a) => rows.some((r) => r.cells[a.id]));
+    const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
+    for (const a of apps) a._median = median(rows.map((r) => r.cells[a.id]).filter(Boolean).map((c) => c.passed / c.scored));
+    apps.sort((a, b) => (b._median ?? 0) - (a._median ?? 0)); // easiest first: harder benches to the right
+    const shared = apps.filter((a) => rows.every((r) => r.cells[a.id]));
+    let use = apps, note = "";
+    if ($("#ax-shared").checked) {
+      if (shared.length) use = shared;
+      else note = rows.length > 1 ? "No app was run by every model, so the overall table ranks models that ran more apps first, then by average pass rate." : "";
+    }
+    const out = rows.map((r) => {
+      const cells = use.map((a) => [a, r.cells[a.id]]).filter(([, c]) => c);
+      const rates = cells.map(([a, c]) => ({ a, rate: c.passed / c.scored }));
+      const all = apps.map((a) => r.cells[a.id]).filter(Boolean);
+      const sorted = rates.slice().sort((x, y) => y.rate - x.rate);
+      return { r, label: axRowLabel(r, best), avg: rates.length ? rates.reduce((s, x) => s + x.rate, 0) / rates.length : null,
+        coverage: all.length, best: sorted[0], worst: sorted.length > 1 ? sorted[sorted.length - 1] : null,
+        sec: median(all.map((c) => c.avg_seconds).filter((x) => x > 0)), size: r.size_bytes };
+    });
+    // with no app every model ran, a model that ran one easy app must not outrank one that ran them all: coverage first
+    const byCoverage = !!note;
+    out.sort((x, y) => (byCoverage ? y.coverage - x.coverage : 0) || (y.avg ?? -1) - (x.avg ?? -1) || y.coverage - x.coverage || x.label.localeCompare(y.label));
+    return { rows: out, apps, use, note, byCoverage, shared: $("#ax-shared").checked && shared.length };
+  }
+  function renderAcross() {
+    $("#ax-shared").checked = store.get("axShared", true);
+    $("#ax-best").checked = store.get("axBest", true);
+    if (!ACROSS) {
+      $("#ax-heat").innerHTML = '<p class="muted">Loading your runs…</p>';
+      loadAcross().then(() => { if (top() === "across") renderAcross(); }).catch((e) => { $("#ax-heat").textContent = "Could not load: " + e.message; });
+      return;
+    }
+    const d = axData();
+    $("#ax-note").textContent = d.note;
+    const heat = $("#ax-heat");
+    heat.innerHTML = "";
+    if (!d.rows.length) { heat.append(h("p", { class: "muted" }, "No finished runs yet. Run a bench, then come back.")); $("#ax-overall").innerHTML = ""; return; }
+    const t = h("table", { class: "heat" });
+    t.append(h("thead", null, h("tr", null, h("th", null, "Model"), d.apps.map((a) => h("th", { title: a.exists ? "" : "This bench no longer exists" }, a.name)))));
+    const tb = h("tbody");
+    for (const x of d.rows) {
+      const tr = h("tr", null, h("th", null, h("button", { type: "button", onclick: () => openAcrossModel(x, d), title: "Open this model’s page" }, x.label)));
+      for (const a of d.apps) {
+        const c = x.r.cells[a.id];
+        if (!c) { tr.append(h("td", { class: "empty-cell", "aria-label": "not run" }, "–")); continue; }
+        const rate = c.passed / c.scored;
+        const td = h("td", { class: "click" + (c.current ? "" : " old"), style: seqStyle(rate), tabindex: "0", role: "button",
+          "aria-label": `${x.label} on ${a.name}: ${pct(rate)}${c.current ? "" : ", older bench"}. Open the run.` }, Math.round(rate * 100));
+        const lo = wilson(c.passed, c.scored) || [0, 1];
+        attachTip(td, `<b>${esc(x.label)}</b><br>${esc(a.name)}: ${pct(rate)} <span class="t-sub">(${c.passed}/${c.scored})</span>` +
+          (c.scored < 20 ? `<br>Few tasks: likely between ${pct(lo[0])} and ${pct(lo[1])}` : "") +
+          `<br>${esc(c.run_name || c.run_id)} · ${new Date(c.created).toLocaleDateString()}` + (c.current ? "" : "<br><b>Older version of this bench</b>"));
+        const open = () => openRun(c.run_id);
+        td.onclick = open;
+        td.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+        tr.append(td);
+      }
+      tb.append(tr);
+    }
+    t.append(tb);
+    heat.append(t, seqLegend("0%", "100% pass rate"));
+    // overall
+    $("#ax-overall-sub").textContent = d.shared ? `Average pass rate over the ${plural(d.use.length, "app")} every model ran, so no model gains by skipping a hard bench.`
+      : d.byCoverage ? "Models that ran more apps come first; within the same coverage, by average pass rate over the apps they ran." : "Average pass rate over the apps each model ran; compare it with Coverage.";
+    const ot = h("table", { class: "grid" });
+    ot.append(h("thead", null, h("tr", null, ["#", "Model", "Average pass rate", "Coverage", "Best app", "Weakest app", "Median time", "Size"].map((c) => h("th", null, c)))));
+    const ob = h("tbody");
+    d.rows.forEach((x, i) => ob.append(h("tr", null,
+      h("td", { class: "num" }, x.avg == null ? "" : i + 1),
+      h("td", null, h("button", { type: "button", class: "linkish", onclick: () => openAcrossModel(x, d) }, x.label)),
+      h("td", { class: "num" }, x.avg == null ? "–" : pct(x.avg)),
+      h("td", null, `ran ${x.coverage} of ${d.apps.length}`),
+      h("td", null, x.best ? `${x.best.a.name} · ${pct(x.best.rate)}` : "–"),
+      h("td", null, x.worst ? `${x.worst.a.name} · ${pct(x.worst.rate)}` : "–"),
+      h("td", { class: "num" }, secs(x.sec)),
+      h("td", { class: "num" }, x.size ? gb(x.size) : "–"))));
+    ot.append(ob);
+    $("#ax-overall").innerHTML = "";
+    $("#ax-overall").append(ot);
+    const sel = $("#ax-speed-app"), keep = sel.value;
+    sel.innerHTML = "";
+    sel.append(h("option", { value: "" }, "All apps"), d.apps.map((a) => h("option", { value: a.id }, a.name)));
+    if (d.apps.some((a) => a.id === keep)) sel.value = keep;
+    renderAcrossSpeed(d);
+  }
+  function renderAcrossSpeed(d) {
+    d = d || axData();
+    const app = $("#ax-speed-app").value;
+    const pts = [];
+    for (const x of d.rows) {
+      const cells = (app ? [x.r.cells[app]] : d.apps.map((a) => x.r.cells[a.id])).filter((c) => c && c.avg_seconds > 0);
+      if (!cells.length) continue;
+      const n = cells.reduce((s, c) => s + c.scored, 0);
+      pts.push({ x: cells.reduce((s, c) => s + c.avg_seconds * c.scored, 0) / n, y: Math.round(cells.reduce((s, c) => s + c.passed, 0) / n * 100), _l: x.label });
+    }
+    chartDefaults();
+    draw("chart-across", {
+      type: "scatter",
+      data: { datasets: [{ label: "Models", data: pts, backgroundColor: css("--accent") || "#3b6fd8", borderColor: css("--surface"), borderWidth: 2, pointRadius: 6, pointHoverRadius: 8 }] },
+      options: {
+        maintainAspectRatio: false,
+        scales: {
+          x: { type: "logarithmic", title: { display: true, text: "Average time per answer (s, log scale)" }, grid: { color: css("--grid") },
+            ticks: { callback: (v) => ([0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].includes(Number(v)) ? v + "s" : "") } },
+          y: { min: 0, max: 100, title: { display: true, text: "Pass rate" }, ticks: { callback: (v) => v + "%" }, grid: { color: css("--grid") } },
+        },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: () => "", label: (ctx) => `${ctx.raw._l}: ${ctx.raw.y}% in ${secs(ctx.raw.x)}` } } },
+      },
+    });
+  }
+  function openAcrossModel(x, d) {
+    const bar = (label, p, n, sub) => h("div", { class: "mrow", title: `${label}: ${p} of ${n} passed` },
+      h("span", { class: "rk" }, ""), h("div", { class: "nm" }, h("div", null, label), sub ? h("div", { class: "t-small" }, sub) : null),
+      h("div", { class: "mbar", role: "img", "aria-label": pct(p / n) + " passed" }, h("i", { style: `width:${((p / n) * 100).toFixed(1)}%` })),
+      h("span", { class: "pc" }, pct(p / n)));
+    const apps = d.apps.filter((a) => x.r.cells[a.id]);
+    const levels = new Map(), cats = [];
+    for (const a of apps) {
+      const c = x.r.cells[a.id];
+      for (const [l, v] of Object.entries(c.levels || {})) { const o = levels.get(+l) || levels.set(+l, { p: 0, n: 0 }).get(+l); o.p += v.passed; o.n += v.scored; }
+      for (const [k, v] of Object.entries(c.categories || {})) if (v.scored >= 3) cats.push({ label: `${a.name} · ${CAT_LABEL[k] || k}`, p: v.passed, n: v.scored });
+    }
+    cats.sort((a, b) => b.p / b.n - a.p / a.n);
+    const body = h("div", { class: "tiles" },
+      h("div", { class: "tile tile-col" }, h("div", { class: "t-title" }, "By app"),
+        h("div", { class: "ax-model-bars" }, apps.map((a) => { const c = x.r.cells[a.id]; return bar(a.name, c.passed, c.scored, c.current ? `${secs(c.avg_seconds)} per answer` : "older version of the bench"); }))),
+      h("div", { class: "tile tile-col" }, h("div", { class: "t-title" }, "By level, all apps together"),
+        h("div", { class: "t-sub" }, "Where it starts to fail. Levels mean different things in different apps, so read this as a rough curve."),
+        h("div", { class: "ax-model-bars" }, [...levels.entries()].sort((a, b) => a[0] - b[0]).map(([l, v]) => bar("Level " + l, v.p, v.n)))),
+      cats.length > 1 ? h("div", { class: "tile tile-col" }, h("div", { class: "t-title" }, "Strongest and weakest categories"),
+        h("div", { class: "ax-model-bars" }, [...cats.slice(0, 3), ...cats.slice(-3).filter((c) => !cats.slice(0, 3).includes(c))].map((c) => bar(c.label, c.p, c.n)))) : null);
+    openDialog(x.label, body, [h("button", { type: "button", class: "primary", onclick: (e) => e.target.closest("dialog").close() }, "Close")], true);
   }
 
   // ---- Benches: create or import one, and the list
@@ -3452,6 +3918,15 @@
         onclick: () => { store.set("theme", v); applyTheme(v); } }, l))) }));
     box.append(h("div", { class: "tile scheme-tile" }, h("div", { class: "t-main" }, h("div", { class: "t-title" }, "Colour scheme"),
       h("div", { class: "t-sub" }, "LLM Bench's own, or one of the MoniForge schemes. Charts keep their colours.")), schemePicker()));
+    if (!STATIC) {
+      const cc = ((state.info && state.info.providers) || []).find((p) => p.name === "claude-code");
+      const ccSw = h("input", { type: "checkbox", class: "switch", checked: claudeCodeOn(), "aria-label": "Use my local Claude Code login",
+        onclick: (e) => e.stopPropagation(), onchange: (e) => { store.set("claudeCode", e.target.checked); renderMore(); } });
+      box.append(tile({ icon: "info", title: "Use my local Claude Code login",
+        sub: "Write benches with the claude command installed on this machine, on your Pro or Max limits. Off by default: other apps may not offer a claude.ai login, so llm-bench only runs your own Claude Code, and never to benchmark." +
+          (cc && cc.available === false ? " Claude Code isn’t installed here." : ""),
+        end: ccSw, onclick: () => { ccSw.checked = !ccSw.checked; ccSw.dispatchEvent(new Event("change")); } }));
+    }
     box.append(tile({ icon: "display", title: "Stage mode", sub: "For the talk: larger type; ← and → step through the result (S)", onclick: () => setStage(true) }));
     const helpOn = document.documentElement.classList.contains("show-help");
     const sw = h("input", { type: "checkbox", class: "switch", checked: helpOn, "aria-label": "Show the help text", onchange: toggleHelp, onclick: (e) => e.stopPropagation() });
@@ -3640,6 +4115,7 @@
       const m = $("#dock-main").dataset.mode;
       if (m === "start") $("#run-form").requestSubmit();
       else if (m === "create") $("#nb-form").requestSubmit();
+      else if (m === "app") $("#na-form").requestSubmit();
       else if (m === "running") setStack(["home", "running"]);
       else setStack(["home", "run"]);
     };
@@ -3740,6 +4216,7 @@
       };
       wireLibrary();
       wireNewBench();
+      wireApps();
       wireDrop();
       connectEvents();
     }

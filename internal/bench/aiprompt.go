@@ -208,17 +208,65 @@ func checkTypesText() string {
 // bench (its profile, categories, levels and tasks) in the import format. The
 // user fills in the bracketed part first. The embedded example is itself a
 // valid bundle, built from real tasks (fallback), so its format can't be wrong.
-func BenchPrompt(fallback []Task) string {
+func BenchPrompt(fallback []Task) string { return BenchPromptFor(fallback, nil) }
+
+// AppPrompt is an app's description, used to fill in the bench prompt.
+type AppPrompt struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	SystemPrompt string `json:"system_prompt"`
+	Samples      string `json:"samples"`
+	ReplyFormat  string `json:"reply_format"`
+	Levels       int    `json:"levels"`
+	Categories   int    `json:"categories"` // 0 = the model chooses how many (about 4)
+	PerCell      int    `json:"per_cell"`
+}
+
+// BenchPromptFor is BenchPrompt with the "My bench" part filled in from an
+// app's description; nil leaves the brackets for the user to fill in.
+func BenchPromptFor(fallback []Task, app *AppPrompt) string {
 	var b strings.Builder
 	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 	p("Write a complete benchmark (a \"bench\") for llm-bench, a tool that tests language models with short prompts that are scored automatically. Your reply is imported as a new bench.\n\n")
-	p("## My bench (fill in the brackets before sending)\n\n")
-	p("- Name: [e.g. Git helper]\n")
-	p("- What the models should be good at: [the use case: who asks, what the inputs look like, what a correct reply is]\n")
-	p("- System prompt the models get with every task: [the instructions your app sends, or \"none\"]\n")
-	p("- Levels: [5], from 1 = easiest to the hardest\n")
-	p("- Categories: [4]: [name them, or write \"you choose\"]\n")
-	p("- Tasks: [2] for every level in every category\n\n")
+	if app == nil {
+		p("## My bench (fill in the brackets before sending)\n\n")
+		p("- Name: [e.g. Git helper]\n")
+		p("- What the models should be good at: [the use case: who asks, what the inputs look like, what a correct reply is]\n")
+		p("- System prompt the models get with every task: [the instructions your app sends, or \"none\"]\n")
+		p("- Levels: [5], from 1 = easiest to the hardest\n")
+		p("- Categories: [4]: [name them, or write \"you choose\"]\n")
+		p("- Tasks: [2] for every level in every category\n\n")
+	} else {
+		g := &GenerationSettings{Levels: app.Levels, Categories: app.Categories, PerCell: app.PerCell}
+		levels, cats, per := g.Size()
+		catText := fmt.Sprintf("%d, chosen by you to cover the main kinds of request the app gets", cats)
+		if app.Categories == 0 {
+			catText = "3 to 6, chosen by you to cover the main kinds of request the app gets"
+		}
+		p("## The app this bench is for\n\n")
+		p("The bench tests which language model is good enough to power this app. Every task must be a request the app would really receive, written the way its users write.\n\n")
+		p("- Name: %s\n", oneLine(app.Name))
+		p("- What it should do: %s\n", strings.TrimSpace(app.Description))
+		if sp := strings.TrimSpace(app.SystemPrompt); sp != "" {
+			p("- System prompt the models get with every task:\n\n```\n%s\n```\n", sp)
+		} else {
+			p("- System prompt: none given. Write a short one for `profile.system_prompt` that states the reply format, the way this app would.\n")
+		}
+		if rf := strings.TrimSpace(app.ReplyFormat); rf != "" {
+			p("- What a correct reply looks like: %s\n", rf)
+		}
+		if sm := strings.TrimSpace(app.Samples); sm != "" {
+			p("- Real inputs the app receives (model your prompts on these, don't copy them):\n\n```\n%s\n```\n", sm)
+		}
+		p("- Levels: %d, from 1 = easiest to %d = hardest\n", levels, levels)
+		p("- Categories: %s\n", catText)
+		p("- Tasks: %d for every level in every category\n", per)
+		if app.ID != "" {
+			p("- Use `%s` as `profile.id`.\n", app.ID)
+		}
+		p("\n")
+	}
 	p("## What to write\n\n")
 	p("- `profile`: `id` (1-40 lowercase letters, digits, - or _), `name`, `description` (one or two sentences on the use case) and `system_prompt` (empty if none).\n")
 	p("- `categories`: one per category, with `id` (a short lowercase id that starts with a letter, using letters, digits and _), `label` and a one-sentence `description`.\n")
@@ -258,3 +306,5 @@ func BenchPrompt(fallback []Task) string {
 	p("Each task needs: `id`, `level` (a number), `category`, `prompt`, `check`, `gold`, and `example` (`prompt` + `answer`).\n")
 	return b.String()
 }
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

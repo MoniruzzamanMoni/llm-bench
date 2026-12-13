@@ -32,6 +32,7 @@ To see the dashboard with real data straight away:
 | `lmstudio` | local | – | `http://localhost:1234/v1` | no switch: "off" works for models that don't reason; use "model default" otherwise |
 | `llamacpp` | local | – | `http://localhost:8080/v1` | `chat_template_kwargs.enable_thinking` (start `llama-server --jinja`) |
 | `openrouter` | cloud | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` | yes (`reasoning`) |
+| `anthropic` | cloud | `ANTHROPIC_API_KEY` (Claude Console; billed separately from Claude Pro or Max) | `https://api.anthropic.com` (native Messages API) | no switch (model default) |
 | `groq` | cloud | `GROQ_API_KEY` | `https://api.groq.com/openai/v1` | `reasoning_effort` (supported values vary by model) |
 | `google` | cloud | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta/openai` | `reasoning_effort` (Gemini 2.5 can turn it off; Gemini 3 and 2.5 Pro cannot) |
 | `cerebras` | cloud | `CEREBRAS_API_KEY` | `https://api.cerebras.ai/v1` | `reasoning_effort` where supported |

@@ -294,7 +294,7 @@ func TestOpenAICompatibleRunRemembersServerForResume(t *testing.T) {
 	for _, p := range info["providers"].([]any) {
 		names = append(names, p.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "ollama,openrouter,lmstudio,llamacpp,groq,google,cerebras,mistral,github,custom" {
+	if strings.Join(names, ",") != "ollama,openrouter,anthropic,lmstudio,llamacpp,groq,google,cerebras,mistral,github,custom,claude-code" {
 		t.Errorf("providers = %v", names)
 	}
 

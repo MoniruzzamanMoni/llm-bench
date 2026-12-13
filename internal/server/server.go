@@ -109,6 +109,22 @@ func (s *Server) realProvider(name string, o ProviderOptions) (provider.Provider
 			}
 		}
 		return provider.NewOpenRouter(opt), nil
+	case "anthropic":
+		key := o.APIKey
+		if key == "" {
+			key = os.Getenv("ANTHROPIC_API_KEY")
+		}
+		opt := provider.AnthropicOptions{APIKey: key, BaseURL: os.Getenv("ANTHROPIC_BASE_URL"),
+			MinInterval: time.Duration(o.IntervalSeconds * float64(time.Second))}
+		if o.Retries != nil {
+			opt.MaxRetries = *o.Retries
+			if opt.MaxRetries == 0 {
+				opt.MaxRetries = -1
+			}
+		}
+		return provider.NewAnthropic(opt), nil
+	case "claude-code":
+		return provider.NewClaudeCode("")
 	}
 	preset, ok := provider.LookupPreset(name)
 	if !ok {
@@ -133,6 +149,13 @@ func (s *Server) realProvider(name string, o ProviderOptions) (provider.Provider
 type providerInfo struct {
 	provider.Preset
 	KeySet bool `json:"key_set"` // its key variable is set in the server's environment
+	// OptIn providers are listed only after the user turns them on in More
+	// (the local Claude Code login).
+	OptIn bool `json:"opt_in,omitempty"`
+	// Available is false when the provider cannot work on this machine.
+	Available *bool `json:"available,omitempty"`
+	// BuilderOnly providers write and judge benches but are not benchmarked.
+	BuilderOnly bool `json:"builder_only,omitempty"`
 }
 
 func (s *Server) providerList() []providerInfo {
@@ -142,6 +165,10 @@ func (s *Server) providerList() []providerInfo {
 			NeedsKey: true, Thinking: "reasoning", Interval: 3.2, KeysURL: "https://openrouter.ai/settings/keys",
 			Note: "Free models (\":free\"): 20 requests a minute, 50 a day (1,000 after a one-time $10 purchase)."},
 			KeySet: s.cfg.OpenRouterKey != ""},
+		{Preset: provider.Preset{Name: "anthropic", Label: "Claude API (Anthropic)", BaseURL: "https://api.anthropic.com", KeyEnv: "ANTHROPIC_API_KEY",
+			NeedsKey: true, Thinking: provider.ThinkNone, KeysURL: "https://platform.claude.com/settings/keys",
+			Note: "Pay per use, billed separately from a Claude Pro or Max plan."},
+			KeySet: os.Getenv("ANTHROPIC_API_KEY") != ""},
 	}
 	for _, p := range provider.Presets {
 		if v := os.Getenv(p.EnvBaseURL()); v != "" {
@@ -149,6 +176,11 @@ func (s *Server) providerList() []providerInfo {
 		}
 		out = append(out, providerInfo{Preset: p, KeySet: p.KeyEnv != "" && os.Getenv(p.KeyEnv) != ""})
 	}
+	cc := provider.FindClaudeCode() != ""
+	out = append(out, providerInfo{Preset: provider.Preset{Name: "claude-code", Label: "Claude (your local Claude Code login)",
+		Thinking: provider.ThinkNone, Local: true,
+		Note: "Runs your own installed claude command; uses your plan's limits. For writing and checking benches only."},
+		OptIn: true, Available: &cc, BuilderOnly: true})
 	return out
 }
 
@@ -165,6 +197,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/events", s.events)
 	s.mux.HandleFunc("POST /api/import", s.importRun)
 	s.mux.HandleFunc("GET /api/report", s.report)
+	s.appRoutes()
 	s.libraryRoutes()
 }
 
@@ -262,6 +295,10 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := req.Settings.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Provider == "claude-code" {
+		writeError(w, http.StatusBadRequest, "Claude Code is for writing and checking benches, not a model to benchmark: it adds its own instructions to every call. Use the Claude API to test Claude models.")
 		return
 	}
 	p, ok := s.provider(w, req.Provider, req.ProviderOptions)

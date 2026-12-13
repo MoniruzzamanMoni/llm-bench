@@ -809,3 +809,36 @@ button.stat:hover { background: var(--tile-hover); }
 .cv-bar .muted { font-size: 0.875rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-bar button { flex: none; }
 @media (max-width: 760px) { .cv-bar { padding: 8px var(--pad); } }
+
+/* ---------- apps (v2): app cards, describe, models across apps ---------- */
+a.btn-like { text-decoration: none; }
+.row-fields { display: flex; gap: 8px; flex-wrap: wrap; }
+.row-fields select { flex: 0 1 15rem; }
+.row-fields input { flex: 1 1 12rem; width: auto; }
+.app-card { gap: 14px; }
+.app-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.app-head .t-sub { max-width: 62ch; }
+.app-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
+.app-step { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 6%, transparent); text-align: left; width: 100%; height: 100%; }
+.app-step .n { font-size: 0.75rem; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.app-step .n .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); }
+.app-step.done .n .dot { background: var(--good-text, #3c7d4f); }
+.app-step:hover { background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.app-step.next { box-shadow: inset 0 0 0 2px var(--sel); }
+.app-step.next .n .dot { background: var(--sel); }
+.app-step .s-title { font-weight: 500; color: var(--ink); }
+.app-step .s-sub { font-size: 0.8125rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.app-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ax-controls { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+table.heat td.old { opacity: 0.5; }
+table.heat td.click, table.heat th.click { cursor: pointer; }
+table.heat td.click:hover { outline: 2px solid var(--ink); outline-offset: -2px; }
+table.heat td:focus-visible, table.heat th button:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
+table.heat th button { background: none; padding: 0; border-radius: 4px; font: inherit; color: inherit; text-align: left; }
+.ax-model-bars { display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 760px) {
+  .app-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #ax-heat table.heat th:first-child { max-width: 9.5rem; white-space: normal; }
+  .row-fields select { flex-basis: 100%; }
+}
+#na-size { margin-top: 0; }
