@@ -1,6 +1,7 @@
 package report
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,13 @@ func TestBuildInlinesEverythingSafely(t *testing.T) {
 	if strings.Contains(s, "<script>alert(1)") {
 		t.Error("a response broke out of the data script")
 	}
-	if strings.Count(s, "</script>") != 3 {
-		t.Errorf("expected exactly 3 script elements, found %d closing tags", strings.Count(s, "</script>"))
+	// the page's own script elements plus the one data script; a response must not add any
+	page, err := fs.ReadFile(llmbench.Web(), "index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Count(string(page), "</script>") + 1
+	if got := strings.Count(s, "</script>"); got != want {
+		t.Errorf("expected exactly %d script elements, found %d closing tags", want, got)
 	}
 }

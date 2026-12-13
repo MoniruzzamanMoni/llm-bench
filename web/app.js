@@ -40,7 +40,15 @@
   const pct = (x) => (x == null || isNaN(x) ? "–" : Math.round(x * 100) + "%");
   const secs = (x) => (x == null || isNaN(x) ? "–" : x < 10 ? x.toFixed(1) + "s" : Math.round(x) + "s");
   const num = (x, d = 0) => (x == null || isNaN(x) ? "–" : x.toFixed(d));
-  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // CSS variables for charts; values built with color-mix() are resolved to rgb() so canvas can use them
+  let probe = null;
+  const css = (name) => {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    if (!/\(/.test(v) || /^(rgb|hsl)a?\(/.test(v) || name === "--font") return v;
+    if (!probe) { probe = document.createElement("span"); probe.style.display = "none"; document.body.append(probe); }
+    probe.style.color = ""; probe.style.color = v;
+    return getComputedStyle(probe).color || v;
+  };
   const store = {
     get(k, d) { try { const v = localStorage.getItem("llm-bench:" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("llm-bench:" + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
@@ -74,7 +82,8 @@
     sort: { key: "acc", asc: false },
     focus: null,
     matrixSel: null,
-    explorer: { q: "", result: "all", config: "", limit: 150 },
+    explorer: { q: "", result: "all", config: "", limit: 30 },
+    section: store.get("section", "overview"),
     charts: {},
     info: null,
     active: null,               // live run meta
@@ -324,6 +333,7 @@
       chip("Common tasks only", f.common, () => { f.common = !f.common; rerender(); }, false,
         "Score every configuration on the same tasks: only tasks that all of them ran"));
     box.append(lv, md, vr, ct, cm);
+    syncFilterButton();
   }
   function rerender() { renderDashboard(); }
 
@@ -791,10 +801,11 @@
     const det = $("#task-detail");
     if (!state.matrixSel) { det.hidden = true; return; }
     const id = state.matrixSel.task, ti = info(id);
+    if (det.hidden) det.scrollTop = 0;
     det.hidden = false;
     det.innerHTML = "";
     det.append(h("div", { class: "card-head" }, h("div", null, h("h2", null, `${id} · ${CAT_LABEL[ti.category] || ""} · level ${ti.level}`)),
-      h("button", { type: "button", onclick: () => { state.matrixSel = null; renderMatrix(rows); } }, "Close")),
+      h("button", { type: "button", id: "detail-close", onclick: () => closeTask() }, "Close")),
       h("div", { class: "prompt" }, ti.prompt || "(prompt not stored)"));
     const tt = h("table", { class: "grid compact" });
     tt.append(h("thead", null, h("tr", null, ["Configuration", "Run", "Result", "Answer", "Time", "Tokens"].map((x) => h("th", null, x)))));
@@ -811,17 +822,62 @@
     det.append(h("div", { class: "table-wrap" }, tt));
   }
 
+  function openTask(id) { state.matrixSel = { task: id }; renderMatrix(filtered(MODEL)); const b = $("#detail-close"); if (b) b.focus(); }
+  function closeTask() { if (!state.matrixSel) return; state.matrixSel = null; renderMatrix(filtered(MODEL)); }
+
+  // ---------------------------------------------------------------- sections, filters panel, colour schemes
+  const SECTIONS = ["overview", "charts", "categories", "effects", "tasks", "responses"];
+  function showSection(sec, focus) {
+    if (!SECTIONS.includes(sec)) sec = "overview";
+    state.section = sec; store.set("section", sec);
+    for (const b of $$("#dash-sections [data-sec]")) {
+      const on = b.dataset.sec === sec;
+      b.setAttribute("aria-selected", on ? "true" : "false"); b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    }
+    for (const d of $$("#dash-body .dsec")) d.hidden = d.dataset.sec !== sec;
+    // charts drawn while hidden have no size yet
+    requestAnimationFrame(() => Object.values(state.charts || {}).forEach((c) => c && c.resize && c.resize()));
+  }
+  function filterCount() {
+    const f = state.filters;
+    return (f.levels.size ? 1 : 0) + (f.modes.size ? 1 : 0) + (f.variants.size ? 1 : 0) + (f.cats.size !== CATS.length ? 1 : 0) + (f.common ? 1 : 0);
+  }
+  function syncFilterButton() {
+    const n = filterCount(), b = $("#filters-count");
+    b.hidden = !n; b.textContent = n;
+    $("#filters-btn").title = n ? `${n} filter${n > 1 ? "s" : ""} active` : "No filters active";
+  }
+  const PALETTES = [["verdure","Verdure","#141a14","#8ec78e","#f2ede6","#2d5a2d"],["coastal-mist","Coastal Mist","#16242a","#b0d0c5","#e8edf0","#2a4250"],["heritage-cedar","Heritage Cedar","#1f140e","#dba887","#f4ecdc","#5e382a"],["mineral-indigo","Mineral Indigo","#0f1e3a","#b5cce8","#efe9da","#15294a"],["wintergreen-tundra","Wintergreen Tundra","#14201e","#caddd8","#f0e8d8","#3d5848"],["vault-navy","Vault Navy","#0a1322","#b5cce8","#f2eee6","#0a1a30"],["federal-slate","Federal Slate","#131c26","#b8cce0","#eeede8","#152634"],["crimson-ledger","Crimson Ledger","#1f1414","#dba8b5","#f0eae0","#4e1e22"],["clinical-sage","Clinical Sage","#10231f","#c5ddd0","#f4f8f4","#2a5a52"],["sun-bleached-sand","Sun Bleached Sand","#2e1b14","#f0aa9d","#f5ecd8","#844538"],["petal-champagne","Petal Champagne","#2e1820","#e8c0cc","#f8f0ec","#5a3340"],["atelier-ochre","Atelier Ochre","#2a1b10","#e8b898","#f5efe3","#6a3823"],["workshop-graphite","Workshop Graphite","#14141a","#dcdce0","#eeeae2","#1f1f23"],["studio-aubergine","Studio Aubergine","#20141a","#d8bfd0","#f5f0ec","#2a1b28"],["onyx-plasma","Onyx Plasma","#0f0f1a","#c0b5e0","#f5f3f0","#10101d"]];
+  function scheme() { const r = document.documentElement; return { palette: r.dataset.palette || "verdure", mode: r.dataset.theme || "dark" }; }
+  function setScheme(palette, mode) {
+    const r = document.documentElement;
+    r.dataset.palette = palette; r.dataset.theme = mode; r.dataset.themeResolved = mode;
+    store.set("scheme", palette + "-" + mode);
+    renderThemePop();
+    if (MODEL && state.view === "dashboard") renderDashboard();
+  }
+  function renderThemePop() {
+    const pop = $("#theme-pop"), cur = scheme();
+    pop.innerHTML = "";
+    pop.append(h("h3", null, "Colour scheme"),
+      h("div", { class: "tp-mode", role: "group", "aria-label": "Light or dark" },
+        ["light", "dark"].map((m) => h("button", { type: "button", "aria-pressed": cur.mode === m ? "true" : "false", onclick: () => setScheme(cur.palette, m) }, m === "light" ? "Light" : "Dark"))),
+      h("div", { class: "tp-grid" }, PALETTES.map(([id, name, d1, d2, l1, l2]) => h("button", { type: "button", "aria-pressed": cur.palette === id ? "true" : "false", onclick: () => setScheme(id, cur.mode) },
+        h("span", { class: "tp-sw", "aria-hidden": "true" }, [d1, d2, l1, l2].map((c) => h("i", { style: "background:" + c }))), name))));
+  }
+
   function renderExplorer(rows) {
     const ex = state.explorer;
     const ctl = $("#explorer-controls");
     if (!ctl.dataset.ready) {
       ctl.dataset.ready = "1";
       ctl.append(
-        h("input", { type: "search", placeholder: "Search answers, tasks, models…", id: "ex-q", oninput: (e) => { ex.q = e.target.value; ex.limit = 150; renderExplorer(filtered(MODEL)); } }),
-        h("select", { id: "ex-result", onchange: (e) => { ex.result = e.target.value; ex.limit = 150; renderExplorer(filtered(MODEL)); } },
+        h("input", { type: "search", placeholder: "Search answers, tasks, models…", id: "ex-q", oninput: (e) => { ex.q = e.target.value; ex.limit = 30; renderExplorer(filtered(MODEL)); } }),
+        h("select", { id: "ex-result", onchange: (e) => { ex.result = e.target.value; ex.limit = 30; renderExplorer(filtered(MODEL)); } },
           h("option", { value: "all" }, "All results"), h("option", { value: "fail" }, "Failures"), h("option", { value: "pass" }, "Passes"),
           h("option", { value: "error" }, "Errors"), h("option", { value: "cap" }, "Token cap hits")),
-        h("select", { id: "ex-config", onchange: (e) => { ex.config = e.target.value; ex.limit = 150; renderExplorer(filtered(MODEL)); } }));
+        h("select", { id: "ex-config", onchange: (e) => { ex.config = e.target.value; ex.limit = 30; renderExplorer(filtered(MODEL)); } }));
     }
     const cs = $("#ex-config");
     cs.innerHTML = "";
@@ -848,17 +904,19 @@
       const task = MODEL.tasks.get(r.task_id);
       const tdTask = h("td", { class: "mono" }, r.task_id);
       if (task) attachTip(tdTask, esc(task.prompt));
-      tb.append(h("tr", null, tdTask, h("td", null, "L" + r.level), h("td", null, CAT_LABEL[r.category] || r.category),
+      tb.append(h("tr", { class: "clickable", tabindex: "0", title: "Open every answer to this task",
+        onclick: () => openTask(r.task_id), onkeydown: (e) => { if (e.key === "Enter") openTask(r.task_id); } },
+        tdTask, h("td", null, "L" + r.level), h("td", null, CAT_LABEL[r.category] || r.category),
         h("td", null, cfgLabel(r, true)),
         h("td", { class: r.error ? "bad" : r.pass ? "ok" : "bad" }, r.error ? "error" : r.pass ? "✓" : "✗ " + (r.reason || "")),
-        h("td", { class: "wrap mono", style: "max-width:380px" }, (r.error || r.response || "(empty)").slice(0, 300)),
+        h("td", { class: "ans mono", title: (r.error || r.response || "(empty)").slice(0, 400) }, (r.error || r.response || "(empty)").slice(0, 300)),
         h("td", { class: "num" }, secs(r.seconds)), h("td", { class: "num" }, r.completion_tokens), h("td", { class: "num" }, num(r.tokens_per_second, 1))));
     }
     t.append(tb);
     const more = $("#explorer-more");
     more.innerHTML = "";
     more.append(h("span", { class: "muted" }, `${Math.min(ex.limit, list.length)} of ${list.length} answers `));
-    if (list.length > ex.limit) more.append(h("button", { type: "button", onclick: () => { ex.limit += 300; renderExplorer(filtered(MODEL)); } }, "Show more"));
+    if (list.length > ex.limit) more.append(h("button", { type: "button", onclick: () => { ex.limit += 60; renderExplorer(filtered(MODEL)); } }, "Show more"));
   }
 
   // ---------------------------------------------------------------- saved runs view
@@ -1191,24 +1249,38 @@
     if (state.view === "runs") renderRuns();
   }
 
-  function applyTheme(mode) {
-    const root = document.documentElement;
-    if (mode) root.dataset.theme = mode; else delete root.dataset.theme;
-    const dark = mode ? mode === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-    root.dataset.themeResolved = dark ? "dark" : "light";
-    if (MODEL && state.view === "dashboard") renderDashboard();
-  }
+
 
   async function boot() {
-    applyTheme(store.get("theme", null));
-    $("#theme-toggle").onclick = () => {
-      const next = document.documentElement.dataset.themeResolved === "dark" ? "light" : "dark";
-      store.set("theme", next); applyTheme(next);
-    };
-    const syncIcon = () => { $("#theme-toggle").textContent = document.documentElement.dataset.themeResolved === "dark" ? "☀" : "☾"; };
-    syncIcon();
-    $("#theme-toggle").addEventListener("click", syncIcon);
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(store.get("theme", null)));
+    // colour scheme (the head script already applied the saved one); an old light/dark choice carries over
+    { const old = store.get("theme", null), cur = scheme();
+      if (old && !store.get("scheme", null)) setScheme(cur.palette, old); else document.documentElement.dataset.themeResolved = cur.mode; }
+    const pop = $("#theme-pop"), tbtn = $("#theme-btn");
+    const closePop = () => { pop.hidden = true; tbtn.setAttribute("aria-expanded", "false"); };
+    tbtn.onclick = (e) => { e.stopPropagation(); if (pop.hidden) { renderThemePop(); pop.hidden = false; tbtn.setAttribute("aria-expanded", "true"); } else closePop(); };
+    document.addEventListener("click", (e) => { if (!pop.hidden && !e.composedPath().includes(pop)) closePop(); });
+    // dashboard sections and the filters panel
+    $("#dash-sections").addEventListener("click", (e) => { const b = e.target.closest("[data-sec]"); if (b) showSection(b.dataset.sec); });
+    $("#dash-sections").addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const i = SECTIONS.indexOf(state.section);
+      showSection(SECTIONS[(i + (e.key === "ArrowRight" ? 1 : SECTIONS.length - 1)) % SECTIONS.length], true);
+    });
+    showSection(state.section);
+    $("#filters-btn").onclick = () => { const f = $("#filters"), open = f.hidden; f.hidden = !open; $("#filters-btn").setAttribute("aria-expanded", open ? "true" : "false"); };
+    // a click outside the side panel closes it (clicks that open it come from the matrix or the responses table)
+    document.addEventListener("click", (e) => {
+      const det = $("#task-detail");
+      const path = e.composedPath();
+      if (det.hidden || path.includes(det) || path.some((el) => el.id === "task-matrix" || el.id === "explorer")) return;
+      closeTask();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!pop.hidden) { closePop(); tbtn.focus(); }
+      else if (!$("#task-detail").hidden) closeTask();
+      else if (!$("#filters").hidden) { $("#filters").hidden = true; $("#filters-btn").setAttribute("aria-expanded", "false"); $("#filters-btn").focus(); }
+    });
     for (const t of $$(".tab")) t.onclick = () => go(t.dataset.view);
     $("#live-pill").onclick = () => go("run");
 
