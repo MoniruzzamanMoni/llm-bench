@@ -201,6 +201,7 @@ func checkTypesText() string {
 	p("- `{\"type\": \"one_of\", \"one_of\": [\"billing\", \"payments\"]}`: the reply equals one of the listed answers (compared like equals). Use it when there are synonyms.\n")
 	p("- `{\"type\": \"contains\", \"contains\": [\"refund\", \"4417\"]}`: the reply contains every listed string (case-insensitive). Use it for free-text replies that must mention key facts.\n")
 	p("- `{\"type\": \"json_schema\", \"schema\": {\"type\": \"object\", \"required\": [\"total\"], \"properties\": {\"total\": {\"type\": \"number\"}}}}`: the reply is JSON matching the schema. Only these keywords are allowed: %s. Any other keyword makes the task invalid.\n", strings.Join(SupportedSchemaKeywords(), ", "))
+	p("  To check a field inside a nested object, use json_schema, never a regex over the whole reply: a regex also matches that field name anywhere else (a list of several tasks, a repeated key). Fix a value with `const` (`null` included) or `enum` for several accepted values, and free wording with `pattern` (RE2, `(?i)` for any case). Example, the due date inside `action`: `{\"type\": \"json_schema\", \"schema\": {\"type\": \"object\", \"required\": [\"action\"], \"properties\": {\"action\": {\"type\": \"object\", \"required\": [\"due\"], \"properties\": {\"due\": {\"const\": \"2026-12-15\"}}}}}}`.\n")
 	return b.String()
 }
 

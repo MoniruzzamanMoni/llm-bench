@@ -98,10 +98,11 @@ func evalNumeric(response, expected string, tol float64) (bool, string) {
 
 // The json_schema check supports this subset of JSON Schema. Any other
 // keyword is rejected when the task is saved, so a schema that relies on an
-// unsupported rule (pattern, minimum, …) never passes answers silently.
+// unsupported rule (minimum, format, …) never passes answers silently.
+// pattern uses Go regexp syntax (RE2); add (?i) for case-insensitive matching.
 var schemaKeywords = map[string]bool{
 	"type": true, "properties": true, "required": true, "items": true, "enum": true,
-	"const": true, "additionalProperties": true, "minItems": true, "maxItems": true,
+	"const": true, "additionalProperties": true, "minItems": true, "maxItems": true, "pattern": true,
 	// annotations, ignored
 	"$schema": true, "title": true, "description": true,
 }
@@ -185,6 +186,14 @@ func checkSchemaNode(node any, path string) error {
 		case "minItems", "maxItems":
 			if f, ok := v.(float64); !ok || f < 0 || f != math.Trunc(f) {
 				return fmt.Errorf("%s.%s must be a whole number", path, k)
+			}
+		case "pattern":
+			str, ok := v.(string)
+			if !ok {
+				return fmt.Errorf("%s.pattern must be a string", path)
+			}
+			if _, err := regexp.Compile(str); err != nil {
+				return fmt.Errorf("%s.pattern is not a valid regular expression: %v", path, err)
 			}
 		}
 	}
@@ -275,6 +284,19 @@ func matchSchema(v any, node any, path string) error {
 		}
 		if !found {
 			return fmt.Errorf("%s is not one of %v", path, e)
+		}
+	}
+	if p, has := m["pattern"].(string); has {
+		str, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("%s is %s, want a string matching %s", path, jsonType(v), p)
+		}
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return fmt.Errorf("%s: bad pattern", path)
+		}
+		if !re.MatchString(str) {
+			return fmt.Errorf("%s %q does not match %s", path, str, p)
 		}
 	}
 	if obj, ok := v.(map[string]any); ok {

@@ -58,7 +58,9 @@ func TestNewCheckValidation(t *testing.T) {
 		{Type: "numeric", Expected: "about 5"},
 		{Type: "numeric", Expected: "5", Tolerance: -1},
 		{Type: "json_schema"},
-		{Type: "json_schema", Schema: json.RawMessage(`{"type":"string","pattern":"^a"}`)}, // unsupported keyword
+		{Type: "json_schema", Schema: json.RawMessage(`{"type":"string","format":"date"}`)}, // unsupported keyword
+		{Type: "json_schema", Schema: json.RawMessage(`{"type":"string","pattern":"(unclosed"}`)},
+		{Type: "json_schema", Schema: json.RawMessage(`{"type":"string","pattern":3}`)},
 		{Type: "json_schema", Schema: json.RawMessage(`{"properties":{"x":{"minimum":3}}}`)},
 		{Type: "json_schema", Schema: json.RawMessage(`{"type":"text"}`)},
 	}
@@ -67,8 +69,8 @@ func TestNewCheckValidation(t *testing.T) {
 			t.Errorf("accepted %+v", c)
 		}
 	}
-	err := (Check{Type: "json_schema", Schema: json.RawMessage(`{"type":"string","pattern":"^a"}`)}).validate()
-	if err == nil || !strings.Contains(err.Error(), "pattern") || !strings.Contains(err.Error(), "required") {
+	err := (Check{Type: "json_schema", Schema: json.RawMessage(`{"type":"string","format":"date"}`)}).validate()
+	if err == nil || !strings.Contains(err.Error(), "format") || !strings.Contains(err.Error(), "required") {
 		t.Errorf("unsupported keyword message = %v", err)
 	}
 }
@@ -89,5 +91,26 @@ func TestNewChecksRoundTripInTaskFiles(t *testing.T) {
 	}
 	if ok, why := back[0].Check.Evaluate(back[0].Gold); !ok {
 		t.Error(why)
+	}
+}
+
+func TestSchemaPatternScopesToField(t *testing.T) {
+	c := Check{Type: "json_schema", Schema: json.RawMessage(`{"type":"object","required":["action"],
+		"properties":{"action":{"type":"object","required":["task"],"properties":{"task":{"type":"string","pattern":"(?i)\\bapprove"}}}}}`)}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]bool{
+		`{"action":{"task":"Approve Rafi's leave","due":"2026-12-15"}}`: true,
+		`{"action":{"task":"send report"}}`:                             false,
+		`{"action":{"tasks":[{"task":"Approve leave"}]}}`:               false, // a list instead of one task
+		`{"action":null}`: false,
+		`{"action":{"task":"Send report"},"note":{"task":"approve leave"}}`: false, // the word elsewhere
+		`{"action":{"task":["approve leave"]}}`:                             false,
+	}
+	for resp, want := range cases {
+		if got, why := c.Evaluate(resp); got != want {
+			t.Errorf("%s: pass=%v (%s), want %v", resp, got, why, want)
+		}
 	}
 }
