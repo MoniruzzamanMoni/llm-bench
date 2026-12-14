@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>llm-bench</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23886653'/%3E%3Crect x='9' y='15' width='3.5' height='5.5' rx='1.75' fill='%23FAF9F4' opacity='.55'/%3E%3Crect x='14.25' y='11.5' width='3.5' height='9' rx='1.75' fill='%23FAF9F4' opacity='.8'/%3E%3Crect x='19.5' y='7.5' width='3.5' height='13' rx='1.75' fill='%23FAF9F4'/%3E%3Crect x='7' y='22.5' width='18' height='2.5' rx='1.25' fill='%23FAF9F4'/%3E%3C/svg%3E">
+<title>LLM Strength Radar</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width='32' height='32' rx='9' fill='%23886653'/%3E%3Cpath d='M16 16.4L16.00 6.80 M16 16.4L24.31 11.60 M16 16.4L24.31 21.20 M16 16.4L16.00 26.00 M16 16.4L7.69 21.20 M16 16.4L7.69 11.60' fill='none' stroke='%23FAF9F4' stroke-width='.8' opacity='.35'/%3E%3Cpolygon points='16,6.80 24.31,11.60 24.31,21.20 16,26 7.69,21.20 7.69,11.60' fill='none' stroke='%23FAF9F4' stroke-width='1.1' stroke-linejoin='round' opacity='.55'/%3E%3Cpolygon points='16,11.20 20.50,13.80 20.50,19 16,21.60 11.50,19 11.50,13.80' fill='none' stroke='%23FAF9F4' stroke-width='.8' stroke-linejoin='round' opacity='.35'/%3E%3Cpolygon points='16,8.30 19.98,14.10 22.41,20.10 16,20 10.63,19.50 11.67,13.90' fill='%23FAF9F4' fill-opacity='.45' stroke='%23FAF9F4' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
   <!-- ============ HOME ============ -->
   <section class="cv" data-card="home" aria-label="Home" hidden>
     <header class="cv-head">
-      <div class="cv-row"><div class="cv-brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="9" fill="#886653"/><rect x="9" y="15" width="3.5" height="5.5" rx="1.75" fill="#FAF9F4" opacity=".55"/><rect x="14.25" y="11.5" width="3.5" height="9" rx="1.75" fill="#FAF9F4" opacity=".8"/><rect x="19.5" y="7.5" width="3.5" height="13" rx="1.75" fill="#FAF9F4"/><rect x="7" y="22.5" width="18" height="2.5" rx="1.25" fill="#FAF9F4"/></svg><span>LLM <span class="brand-sub">Bench</span></span></div><div class="cv-top" id="home-status"></div></div>
+      <div class="cv-row"><div class="cv-brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="9" fill="#886653"/><path d="M16 16.4L16.00 6.80 M16 16.4L24.31 11.60 M16 16.4L24.31 21.20 M16 16.4L16.00 26.00 M16 16.4L7.69 21.20 M16 16.4L7.69 11.60" fill="none" stroke="#FAF9F4" stroke-width=".8" opacity=".35"/><polygon points="16,6.80 24.31,11.60 24.31,21.20 16,26 7.69,21.20 7.69,11.60" fill="none" stroke="#FAF9F4" stroke-width="1.1" stroke-linejoin="round" opacity=".55"/><polygon points="16,11.20 20.50,13.80 20.50,19 16,21.60 11.50,19 11.50,13.80" fill="none" stroke="#FAF9F4" stroke-width=".8" stroke-linejoin="round" opacity=".35"/><polygon points="16,8.30 19.98,14.10 22.41,20.10 16,20 10.63,19.50 11.67,13.90" fill="#FAF9F4" fill-opacity=".45" stroke="#FAF9F4" stroke-width="1.5" stroke-linejoin="round"/></svg><span>LLM <span class="brand-sub">Strength Radar</span></span></div><div class="cv-top" id="home-status"></div></div>
       <h1 class="cv-title" id="home-title">Your apps, step by step.</h1>
     </header>
     <div class="cv-body">
@@ -362,10 +362,11 @@
         <details class="tile tile-more">
           <summary>More settings: repetitions, temperature, tokens, timeout, name, pacing</summary>
           <div class="fold-body">
-            <div class="four-col">
+            <div class="four-col five">
               <label class="field">Runs per task<input type="number" id="f-runs" min="1" max="20" value="1"></label>
               <label class="field">Temperature<input type="number" id="f-temp" min="0" max="2" step="0.1" value="0"></label>
-              <label class="field">Max tokens<input type="number" id="f-max" min="64" max="32768" step="64" value="2048"></label>
+              <label class="field" title="Cap for answers without thinking">Max tokens<input type="number" id="f-max" min="64" max="32768" step="64" value="2048"></label>
+              <label class="field" title="Cap for thinking runs (on and default): the thinking counts against it. Answers cut off by the cap are not scored.">Max tokens, thinking<input type="number" id="f-think-max" min="256" max="65536" step="256" value="8000"></label>
               <label class="field">Timeout (s)<input type="number" id="f-timeout" min="10" max="3600" value="300"></label>
             </div>
             <label class="field"><span>Name <span class="muted">(optional)</span></span><input type="text" id="f-name" placeholder="e.g. Inbox v1"></label>
@@ -442,6 +443,7 @@
       <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="result-crumb">RESULT</span></div>
         <div class="cv-top">
           <button type="button" class="pill-btn" id="filters-btn" aria-haspopup="true" aria-expanded="false">View options <span class="badge" id="filters-count" hidden></span></button>
+          <button type="button" class="pill-btn" id="refine-btn" title="Copy a prompt that has an AI assistant review the wrong answers against this bench and reply with fixes to import">Refine bench</button>
           <button type="button" class="pill-btn" id="stage-btn" data-icon="display" aria-pressed="false" title="Stage mode: larger, calmer; ← and → step through the demo (S)">Stage</button>
         </div></div>
       <h1 class="cv-title" id="result-title">Result.</h1>

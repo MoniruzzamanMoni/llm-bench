@@ -668,6 +668,9 @@ type ImportReport struct {
 	Errors     []Issue  `json:"errors"`
 	// Skipped counts the tasks left out by SkipInvalid.
 	Skipped int `json:"skipped"`
+	// SystemPrompt is set when the bundle's profile.system_prompt replaces the
+	// task set's system prompt (a refine reply that clarifies the rules).
+	SystemPrompt bool `json:"system_prompt_changed,omitempty"`
 }
 
 // ParseBundle reads any accepted import shape: a Bundle object, a bare array
@@ -764,6 +767,12 @@ func (l *Library) Import(data []byte, opt ImportOptions) (ImportReport, error) {
 			continue
 		}
 		meta.Levels = upsertLevel(meta.Levels, x)
+	}
+	if b.Profile != nil {
+		if sp := strings.TrimSpace(b.Profile.SystemPrompt); sp != "" && sp != strings.TrimSpace(meta.SystemPrompt) {
+			meta.SystemPrompt = sp
+			rep.SystemPrompt = true
+		}
 	}
 
 	byID := map[string]int{}

@@ -24,16 +24,19 @@ const (
 type Settings struct {
 	// Profiles are the task sets the run covers, by API name; empty means the
 	// default profile only.
-	Profiles       []string `json:"profiles,omitempty"`
-	Models         []string `json:"models"`
-	Levels         []int    `json:"levels"`
-	Modes          []string `json:"modes"`
-	Variants       []string `json:"variants"`
-	Runs           int      `json:"runs"`
-	MaxTokens      int      `json:"max_tokens"`
-	Temperature    float64  `json:"temperature"`
-	Seed           int      `json:"seed"`
-	TimeoutSeconds int      `json:"timeout_seconds"`
+	Profiles  []string `json:"profiles,omitempty"`
+	Models    []string `json:"models"`
+	Levels    []int    `json:"levels"`
+	Modes     []string `json:"modes"`
+	Variants  []string `json:"variants"`
+	Runs      int      `json:"runs"`
+	MaxTokens int      `json:"max_tokens"`
+	// ThinkMaxTokens caps thinking-mode requests (on and default), where the
+	// reasoning counts against the cap; 0 in runs made before it existed.
+	ThinkMaxTokens int     `json:"think_max_tokens,omitempty"`
+	Temperature    float64 `json:"temperature"`
+	Seed           int     `json:"seed"`
+	TimeoutSeconds int     `json:"timeout_seconds"`
 }
 
 // Validate fills defaults and rejects unknown values.
@@ -74,6 +77,9 @@ func (s *Settings) Validate() error {
 	if s.MaxTokens <= 0 {
 		s.MaxTokens = 2048
 	}
+	if s.ThinkMaxTokens <= 0 {
+		s.ThinkMaxTokens = DefaultThinkMaxTokens
+	}
 	if s.TimeoutSeconds <= 0 {
 		s.TimeoutSeconds = 300
 	}
@@ -81,6 +87,18 @@ func (s *Settings) Validate() error {
 		return errors.New("temperature must be between 0 and 2")
 	}
 	return nil
+}
+
+// DefaultThinkMaxTokens leaves room for reasoning: at 2048 small thinking
+// models often spend the whole cap thinking and return no answer.
+const DefaultThinkMaxTokens = 8000
+
+// TokenCap is the generation cap for a request in the given thinking mode.
+func (s Settings) TokenCap(mode string) int {
+	if mode != ModeOff && s.ThinkMaxTokens > 0 {
+		return s.ThinkMaxTokens
+	}
+	return s.MaxTokens
 }
 
 // Requests is the number of model calls the run will make at most.
@@ -320,7 +338,7 @@ func runOne(ctx context.Context, p provider.Provider, s Settings, task Task, r *
 	req := provider.Request{
 		Model:       r.Model,
 		Messages:    messages(task.System, prompt),
-		MaxTokens:   s.MaxTokens,
+		MaxTokens:   s.TokenCap(r.Mode),
 		Temperature: &temp,
 		Seed:        &seed,
 		Timeout:     time.Duration(s.TimeoutSeconds) * time.Second,
@@ -358,9 +376,16 @@ func runOne(ctx context.Context, p provider.Provider, s Settings, task Task, r *
 	lenient := task.Check.EvaluateLenient(answer)
 	r.LenientPass = &lenient
 	if !r.Pass && (resp.DoneReason == "length") {
-		r.Reason = fmt.Sprintf("hit %d-token cap (%s)", s.MaxTokens, r.Reason)
+		r.Reason = fmt.Sprintf("hit %d-token cap (%s)", s.TokenCap(r.Mode), r.Reason)
 	}
 	return nil
+}
+
+// CutOff reports a wrong answer that ran into the token cap: the model was
+// stopped before it could finish, so it is not counted as a fail (nor as a
+// pass) and is left out of every pass rate, like a request error.
+func (r Result) CutOff() bool {
+	return !r.Pass && !r.Skipped && r.Error == "" && (r.DoneReason == "length" || strings.Contains(r.Reason, "-token cap"))
 }
 
 // tokensPerSecond prefers the server's own generation time. Ollama sometimes

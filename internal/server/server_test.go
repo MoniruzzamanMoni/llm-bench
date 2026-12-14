@@ -395,6 +395,11 @@ func TestLibraryEndpoints(t *testing.T) {
 		t.Errorf("ai prompt = %d %.200s", code, p)
 	}
 
+	code, out = do(t, "POST", hs.URL+"/api/library/refine-prompt", `{"runs":["r1"],"answers":[{"task_id":"l04-math","model":"m","mode":"off","response":"43","reason":"want \"44\""}],"stats":{"l04-math":{"answered":2,"passed":1}}}`)
+	if p, _ := out["prompt"].(string); code != 200 || !strings.Contains(p, "### l04-math") || !strings.Contains(p, "1 of 2 answers passed") || !strings.Contains(p, `"format": "llm-bench-tasks"`) {
+		t.Errorf("refine prompt = %d %.300s", code, p)
+	}
+
 	// export → import (dry run) changes nothing
 	resp, err := http.Get(hs.URL + "/api/library/export")
 	if err != nil {

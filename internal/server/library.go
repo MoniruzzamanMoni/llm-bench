@@ -28,6 +28,7 @@ func (s *Server) libraryRoutes() {
 	s.mux.HandleFunc("POST /api/library/import", s.importLibrary)
 	s.mux.HandleFunc("POST /api/library/check", s.tryCheck)
 	s.mux.HandleFunc("POST /api/library/ai-prompt", s.aiPrompt)
+	s.mux.HandleFunc("POST /api/library/refine-prompt", s.refinePrompt)
 	s.mux.HandleFunc("GET /api/bench-prompt", s.benchPrompt)
 	s.mux.HandleFunc("POST /api/apps/prompt", s.appPrompt)
 	s.profileRoutes()
@@ -323,6 +324,20 @@ func (s *Server) aiPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"prompt": lib.AIPrompt(o, s.profiles.Default().ByIDList())})
+}
+
+// refinePrompt returns instructions for an assistant to review a run's wrong
+// answers against the bench and reply with fixes that Import (merge) reads.
+func (s *Server) refinePrompt(w http.ResponseWriter, r *http.Request) {
+	lib, ok := s.libFor(w, r)
+	if !ok {
+		return
+	}
+	var o bench.RefineOptions
+	if !decodeBody(w, r, &o) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prompt": lib.RefinePrompt(o)})
 }
 
 // benchPrompt returns the template for having an AI assistant write a whole

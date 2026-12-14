@@ -1,4 +1,6 @@
-# llm-bench
+# LLM Strength Radar
+
+*(repo and command: `llm-bench`)*
 
 A standalone app for benchmarking language models on 100 fixed tasks across 10 difficulty levels, with an
 interactive dashboard and exportable HTML reports. It runs local models (**Ollama**, **LM Studio**, **llama.cpp**)
@@ -126,7 +128,8 @@ other OpenRouter results.
 ```
 
 `run` flags: `-profile` (task sets, comma-separated; default `default`), `-level` (`1`, `1,3,5`, `2-4`, `all`), `-think` (`off,on,default`), `-prompts` (`plain,example`),
-`-runs` (repetitions, each with a new seed), `-temperature`, `-max-tokens` (default 2048, reasoning included),
+`-runs` (repetitions, each with a new seed), `-temperature`, `-max-tokens` (cap without thinking, default 2048),
+`-think-max-tokens` (cap for thinking modes `on` and `default`, reasoning included, default 8000),
 `-timeout`, `-name`, and for cloud providers `-interval` (default: the provider's) and `-retries` (default 3), and
 `-base-url` for OpenAI-compatible servers. `serve` flags: `-addr`, `-results`, `-tasks`, `-profiles`, `-ollama`, and `-web DIR` to serve the dashboard
 from disk while editing it.
@@ -135,6 +138,14 @@ from disk while editing it.
 
 Runs are combined by **configuration** = provider + model + thinking mode + prompt. Two runs of the same model on
 different levels merge into one difficulty curve. Filters (levels, thinking, prompt, categories) apply to every chart.
+
+A wrong answer that ran into the token cap is **cut off**: like a request error, it is shown (Cut off column, runner
+cells, answer lists) but left out of every pass rate, since the model was stopped before it could finish.
+
+**Refine bench** (Result header) copies a prompt for any AI assistant: the bench's system prompt and every failed task
+with its check, gold answer and the models' wrong answers. The assistant tells model mistakes from bench mistakes and
+replies with JSON holding only the tasks it fixed (and, if needed, a new system prompt); paste the reply into the import
+dialog it opens, which checks every task and shows what changes before anything is saved.
 
 | Section | What it shows |
 |---|---|

@@ -263,7 +263,8 @@ func run(args []string) error {
 	think := fset.String("think", "off", "thinking modes: off, on, default (comma-separated)")
 	prompts := fset.String("prompts", "plain", "prompt variants: plain, example (comma-separated)")
 	runs := fset.Int("runs", 1, "repetitions per task (each uses a new seed)")
-	maxTokens := fset.Int("max-tokens", 2048, "generation cap per request, reasoning included")
+	maxTokens := fset.Int("max-tokens", 2048, "generation cap per request without thinking")
+	thinkMaxTokens := fset.Int("think-max-tokens", bench.DefaultThinkMaxTokens, "generation cap per thinking request (modes on and default), reasoning included")
 	temp := fset.Float64("temperature", 0, "sampling temperature")
 	seed := fset.Int("seed", 42, "base seed")
 	timeout := fset.Duration("timeout", 5*time.Minute, "timeout per request")
@@ -280,7 +281,7 @@ func run(args []string) error {
 		return err
 	}
 	s := bench.Settings{Models: split(*modelsFlag), Levels: levels, Modes: split(*think), Variants: split(*prompts),
-		Runs: *runs, MaxTokens: *maxTokens, Temperature: *temp, Seed: *seed, TimeoutSeconds: int(timeout.Seconds())}
+		Runs: *runs, MaxTokens: *maxTokens, ThinkMaxTokens: *thinkMaxTokens, Temperature: *temp, Seed: *seed, TimeoutSeconds: int(timeout.Seconds())}
 	if err := s.Validate(); err != nil {
 		return err
 	}
@@ -334,6 +335,8 @@ func printStatus(st bench.Status) {
 		status = "SKIP"
 	case r.Error != "":
 		status = "ERR "
+	case r.CutOff():
+		status = "CUT "
 	case !r.Pass:
 		status = "FAIL"
 	}
@@ -363,6 +366,9 @@ func finish(store *bench.Store, f *bench.RunFile, runErr error, dir string) erro
 	fmt.Fprintf(os.Stderr, "\n%s: %d/%d passed", f.Status, m.Passed, m.Scored)
 	if m.Errors > 0 {
 		fmt.Fprintf(os.Stderr, ", %d errors (not counted as wrong answers)", m.Errors)
+	}
+	if m.CutOff > 0 {
+		fmt.Fprintf(os.Stderr, ", %d cut off by the token cap (not counted; raise -think-max-tokens or -max-tokens)", m.CutOff)
 	}
 	fmt.Fprintf(os.Stderr, ". Saved %s\n", filepath.Join(dir, f.ID+".json"))
 	if m.Resumable > 0 {
