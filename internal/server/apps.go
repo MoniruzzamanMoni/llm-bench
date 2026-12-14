@@ -110,7 +110,7 @@ func (s *Server) across(w http.ResponseWriter, _ *http.Request) {
 		cells := map[[2]string]*acrossCell{}
 		secs := map[[2]string]float64{}
 		for _, r := range f.Results {
-			if r.Skipped || r.Error != "" {
+			if r.Skipped || r.Error != "" || r.CutOff() {
 				continue
 			}
 			prof := bench.ProfileName(r.Profile)

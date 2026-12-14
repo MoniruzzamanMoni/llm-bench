@@ -39,6 +39,8 @@
     }
     return el;
   }
+  // a wrong answer that ran into the token cap: cut off, so not counted as a fail (or a pass)
+  const isCapped = (r) => !!r && !r.skipped && !r.error && !r.pass && (r.done_reason === "length" || /-token cap/.test(r.reason || ""));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pct = (x) => (x == null || isNaN(x) ? "–" : Math.round(x * 100) + "%");
   const secs = (x) => (x == null || isNaN(x) ? "–" : x < 10 ? x.toFixed(1) + "s" : Math.round(x) + "s");
@@ -205,9 +207,13 @@
         // scoring is chosen here once, so every chart and table follows the strict/lenient switch
         const hasLenient = r.lenient_pass != null;
         const lenient = state.filters.scoring === "lenient" && hasLenient;
+        const pass = lenient ? !!r.lenient_pass : !!r.pass;
+        // cut off by the token cap: kept and shown, but scored like a request error (left out of pass rates)
+        const capped = isCapped(Object.assign({}, r, { pass }));
         results.push(Object.assign({}, r, {
           model_info: (run.model_info || {})[r.model] || null,
-          strict_pass: !!r.pass, has_lenient: hasLenient, pass: lenient ? !!r.lenient_pass : !!r.pass,
+          strict_pass: !!r.pass, has_lenient: hasLenient, pass, capped,
+          error: capped ? `cut off by the ${tokenCapOf(run, r.mode)}-token cap (not counted)` : r.error,
           task_id: taskId, profile: r.profile && r.profile !== "default" ? r.profile : "default", run_created: run.created,
           run_id: run.id, run_name: run.name,
           level: r.level || t.level || 0, category: r.category || t.category || "other",
@@ -236,18 +242,23 @@
     return { tasks, results, runs, profiles, changed };
   }
 
+  function tokenCapOf(run, mode) {
+    const st = (run && run.settings) || {};
+    return (mode !== "off" && st.think_max_tokens) || st.max_tokens || "";
+  }
+
   function stats(rows) {
     const s = { attempted: 0, passed: 0, errors: 0, skipped: 0, capHits: 0, secs: [], tok: 0, genSec: 0, tokCount: 0,
       byCat: {}, byLevel: {}, sources: new Set(), lenOk: 0, fmtOk: 0 };
     for (const r of rows) {
       if (r.skipped) { s.skipped++; continue; }
+      if (r.capped) { s.capHits++; continue; } // cut off by the token cap: not an answer, not scored
       // Errors (rate limits, timeouts, requests never sent) are not answers:
       // they are counted separately and left out of every pass rate.
       if (r.error) { s.errors++; continue; }
       s.attempted++;
       if (r.pass) s.passed++;
       if (r.has_lenient && r.lenient_pass) { s.lenOk++; if (r.strict_pass) s.fmtOk++; }
-      if (/token cap/.test(r.reason || "")) s.capHits++;
       const c = (s.byCat[r.category] = s.byCat[r.category] || { p: 0, n: 0 });
       const l = (s.byLevel[r.level] = s.byLevel[r.level] || { p: 0, n: 0 });
       c.n++; l.n++;
@@ -366,8 +377,24 @@
   function draw(id, config) {
     if (!window.Chart) return;
     if (state.charts[id]) state.charts[id].destroy();
+    delete state.charts[id];
     const el = document.getElementById(id);
     if (!el) return;
+    const box = el.parentElement;
+    if (box && (!box.clientWidth || !box.clientHeight)) {
+      // drawn while its card or tab is still hidden (0 × 0): Chart.js can stay blank until a window
+      // resize, so wait until the box has a size, then draw
+      if (box._waitDraw) box._waitDraw.disconnect();
+      const ro = new ResizeObserver(() => {
+        if (!box.clientWidth || !box.clientHeight) return;
+        ro.disconnect(); box._waitDraw = null;
+        if (!state.charts[id] && document.getElementById(id) === el) state.charts[id] = new Chart(el, config);
+      });
+      box._waitDraw = ro;
+      ro.observe(box);
+      return;
+    }
+    if (box && box._waitDraw) { box._waitDraw.disconnect(); box._waitDraw = null; }
     state.charts[id] = new Chart(el, config);
   }
   const alpha = (hex, a) => {
@@ -520,7 +547,13 @@
     if (f.levels.size) toks.push([levelSpan([...f.levels].sort((a, b) => a - b)), () => f.levels.clear()]);
     if (f.modes.size) toks.push(["Thinking " + [...f.modes].join(", "), () => f.modes.clear()]);
     if (f.variants.size) toks.push([[...f.variants].join(", ") + " prompt", () => f.variants.clear()]);
-    if (f.cats.size < CATS.length) toks.push([f.cats.size <= 2 ? [...f.cats].map((c) => CAT_LABEL[c] || c).join(", ") : `${f.cats.size} categories`, () => CATS.forEach((c) => f.cats.add(c))]);
+    if (f.cats.size < CATS.length) {
+      // name only the categories of the selected runs: other benches' ones stay ticked in the background
+      const inRuns = new Set(MODEL ? MODEL.results.filter((r) => f.profile === "__all" || r.profile === f.profile).map((r) => r.category) : CATS);
+      const on = CATS.filter((c) => f.cats.has(c) && inRuns.has(c));
+      if (on.length < CATS.filter((c) => inRuns.has(c)).length)
+        toks.push([on.length <= 2 ? on.map((c) => CAT_LABEL[c] || c).join(", ") || "no categories" : `${on.length} categories`, () => CATS.forEach((c) => f.cats.add(c))]);
+    }
     if (f.common) toks.push(["Common tasks only", () => { f.common = false; }]);
     if (state.excluded.size) toks.push([`${state.excluded.size} hidden`, () => state.excluded.clear()]);
     for (const [label, clear] of toks) box.append(h("span", { class: "token" }, label,
@@ -946,7 +979,7 @@
     { key: "tok", label: "Avg tokens", num: true, sort: (c) => c.stats.avgTok ?? 1e9 },
     { key: "tps", label: "Tok/s", num: true, sort: (c) => c.stats.tps ?? -1 },
     { key: "err", label: "Errors", num: true, sort: (c) => c.stats.errors, title: "Requests that failed (rate limit, timeout, not sent). Not counted in the pass rate." },
-    { key: "cap", label: "Cap hits", num: true, sort: (c) => c.stats.capHits },
+    { key: "cap", label: "Cut off", num: true, sort: (c) => c.stats.capHits, title: "Answers cut off by the token cap. Not counted in the pass rate: raise max tokens and re-run." },
     { key: "fmt", label: "Format", num: true, sort: (c) => c.stats.format ?? -1,
       title: "Of the answers that were right once format slips are forgiven, the share that also followed the requested format exactly. Runs made before lenient scoring show –." },
   ];
@@ -962,7 +995,9 @@
   // five columns by default; the Columns menu adds the rest (Stage mode always shows the five)
   const LB_DEFAULT = ["name", "acc", "passed", "avg", "err"];
   let lbCols = new Set(store.get("lbCols", LB_DEFAULT));
-  const visibleCols = () => COLS.filter((c) => c.key === "name" || c.key === "acc" || (state.stage ? LB_DEFAULT.includes(c.key) : lbCols.has(c.key)));
+  // Cut off joins the defaults whenever answers were cut off: they are missing from the pass rate, so say how many
+  const visibleCols = () => COLS.filter((c) => c.key === "name" || c.key === "acc" || (state.stage ? LB_DEFAULT.includes(c.key) : lbCols.has(c.key)) ||
+    (c.key === "cap" && CONFIGS.some((x) => x.stats.capHits)));
   function renderColsMenu() {
     const pop = $("#menu-pop");
     pop.innerHTML = "";
@@ -1089,6 +1124,34 @@
         _cfg: c,
       };
     });
+    const box = $("#chart-radar").parentElement;
+    let msg = box.querySelector(".chart-msg");
+    if (!cats.length) {
+      // nothing to draw: say why instead of an empty frame
+      if (state.charts["chart-radar"]) { state.charts["chart-radar"].destroy(); delete state.charts["chart-radar"]; }
+      if (!msg) box.append(msg = h("div", { class: "chart-msg muted" }));
+      msg.textContent = list.length ? "The compared configurations answered none of the task types in view. Widen Categories or Levels in View options."
+        : "Pick configurations to compare (the chips above) to see their strengths.";
+      return;
+    }
+    if (msg) msg.remove();
+    const tip = (ctx) => {
+      const c = ctx.dataset._cfg, cat = cats[ctx.dataIndex], v = c.stats.byCat[cat];
+      return v ? `${ctx.dataset.label}: ${Math.round((v.p / v.n) * 100)}% (${v.p}/${v.n})` : `${ctx.dataset.label}: not run`;
+    };
+    if (cats.length < 3) {
+      // a radar needs three axes: with one or two task types it collapses to a dot or a line, so use bars
+      draw("chart-radar", {
+        type: "bar",
+        data: { labels: cats.map((c) => CAT_LABEL[c]), datasets: datasets.map((d) => Object.assign({}, d, { backgroundColor: d.borderColor, borderWidth: 0, borderRadius: 4, maxBarThickness: 48 })) },
+        options: {
+          maintainAspectRatio: false,
+          scales: { y: { min: 0, max: 100, ticks: { stepSize: 25, callback: (v) => v + "%" }, grid: { color: css("--grid") } }, x: { grid: { display: false } } },
+          plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: tip } } },
+        },
+      });
+      return;
+    }
     draw("chart-radar", {
       type: "radar",
       data: { labels: cats.map((c) => CAT_LABEL[c]), datasets },
@@ -1098,10 +1161,7 @@
           grid: { color: css("--grid") }, angleLines: { color: css("--grid") }, pointLabels: { color: css("--ink-2"), font: { size: Chart.defaults.font.size } } } },
         plugins: {
           legend: { position: "bottom" },
-          tooltip: { callbacks: { label: (ctx) => {
-            const c = ctx.dataset._cfg, cat = cats[ctx.dataIndex], v = c.stats.byCat[cat];
-            return v ? `${ctx.dataset.label}: ${Math.round((v.p / v.n) * 100)}% (${v.p}/${v.n})` : `${ctx.dataset.label}: not run`;
-          } } },
+          tooltip: { callbacks: { label: tip } },
         },
       },
     });
@@ -1235,7 +1295,7 @@
 
   // errorKind groups request errors for display.
   function errorKind(e) {
-    return /^not run/.test(e) ? "not sent: model stayed busy" : /rate-limited upstream|rate-limited by its provider/.test(e) ? "rate-limited by the model's provider"
+    return /token cap/.test(e) ? "cut off by the token cap" : /^not run/.test(e) ? "not sent: model stayed busy" : /rate-limited upstream|rate-limited by its provider/.test(e) ? "rate-limited by the model's provider"
       : /daily request limit/.test(e) ? "daily limit reached" : /status 429|Rate limit/i.test(e) ? "rate limit"
       : /timeout/.test(e) ? "timeout" : /status 5\d\d|Provider returned error/.test(e) ? "provider error" : "request error";
   }
@@ -1583,8 +1643,8 @@
       if (ex.config && cfgKey(r) !== ex.config) return false;
       if (ex.result === "fail" && (r.pass || r.error)) return false;
       if (ex.result === "pass" && !(r.pass && !r.error)) return false;
-      if (ex.result === "error" && !r.error) return false;
-      if (ex.result === "cap" && !/token cap/.test(r.reason || "")) return false;
+      if (ex.result === "error" && (!r.error || r.capped)) return false;
+      if (ex.result === "cap" && !r.capped) return false;
       if (q && !(`${r.model} ${r.task_id} ${r.response} ${r.reason || ""} ${r.error || ""}`.toLowerCase().includes(q))) return false;
       return true;
     });
@@ -1618,7 +1678,7 @@
         profiles: (r.settings && r.settings.profiles && r.settings.profiles.length) ? r.settings.profiles
           : [...new Set((r.tasks || []).map((t) => t.profile || "default"))],
         total: r.total, passed: (r.results || []).filter((x) => x.pass && !x.error && !x.skipped).length,
-        scored: (r.results || []).filter((x) => !x.skipped && !x.error).length, imported: r.imported,
+        scored: (r.results || []).filter((x) => !x.skipped && !x.error && !isCapped(x)).length, imported: r.imported,
         model_info: r.model_info, app_version: r.app_version, task_sets: r.task_sets }));
       for (const r of STATIC.runs) state.loaded.set(r.id, r);
       state.selectedRuns = new Set(STATIC.runs.map((r) => r.id));
@@ -1635,7 +1695,7 @@
   }
   async function ensureLoaded() {
     if (STATIC) return;
-    const need = [...state.selectedRuns].filter((id) => !state.loaded.has(id) || state.loaded.get(id).status === "running");
+    const need = [...state.selectedRuns].filter((id) => !state.loaded.has(id) || state.loaded.get(id).status === "running" || state.loaded.get(id).stale);
     await Promise.all(need.map(async (id) => { try { state.loaded.set(id, await api("/api/runs/" + id)); } catch (e) { state.selectedRuns.delete(id); } }));
   }
   // the Runs card: every saved run, grouped by day, and the way into a custom view
@@ -1679,7 +1739,7 @@
             catch (e) { alert(e.message); }
           }, "danger", r.status === "running"]],
       });
-      const tip = [models.map((m) => modelInfoText(m, (r.model_info || {})[m]) || m).join("\n\n"), r.app_version ? "llm-bench " + r.app_version : "",
+      const tip = [models.map((m) => modelInfoText(m, (r.model_info || {})[m]) || m).join("\n\n"), r.app_version ? "LLM Strength Radar " + r.app_version : "",
         Object.entries(r.task_sets || {}).map(([p, hsh]) => `tasks ${profileLabel(p)}: ${hsh}`).join("\n"), r.error || ""].filter(Boolean).join("\n\n");
       if (tip) attachTip(t.querySelector(".t-sub"), esc(tip).replace(/\n/g, "<br>"));
       box.append(t);
@@ -1701,7 +1761,7 @@
   }
 
   // ---------------------------------------------------------------- new run view
-  const runForm = { provider: "ollama", models: [], selected: new Set(), levels: new Set([1]), loading: false,
+  const runForm = { provider: "ollama", models: [], selected: new Set(), levels: new Set(), allLevels: true, loading: false,
     profiles: new Set(store.get("runProfiles", ["default"])) };
   async function loadModels() {
     const list = $("#model-list");
@@ -1751,7 +1811,7 @@
       const meta = [m.size ? (m.size / 1e9).toFixed(1) + " GB" : "", badge, m.context_length ? Math.round(m.context_length / 1000) + "k ctx" : ""].filter(Boolean).join(" · ");
       list.append(h("label", { class: "pick-card", title: m.id },
         h("input", { type: "checkbox", checked: runForm.selected.has(m.id), onchange: (e) => { e.target.checked ? runForm.selected.add(m.id) : runForm.selected.delete(m.id); updateEstimate(); } }),
-        h("span", { class: "pc-name" }, m.id), h("span", { class: "pc-meta" }, meta || " ")));
+        h("span", { class: "pc-name" }, m.id), h("span", { class: "pc-meta" }, historyBadge(m.id), meta || " ")));
     }
     updateEstimate();
   }
@@ -1781,6 +1841,7 @@
           if (!runForm.profiles.size) { runForm.profiles.add(p.id); e.target.checked = true; }
           store.set("runProfiles", [...runForm.profiles]);
           syncRunLevels(); renderLevelChips(); updateEstimate(); renderRunProfiles();
+          if (runForm.models.length || (runForm.manual || []).length) renderModelList();
         } }),
         h("span", { class: "pc-name" }, p.name || p.id, h("span", { class: "muted", style: "font-weight:400" }, ` · ${p.tasks} task${p.tasks === 1 ? "" : "s"}`)),
         h("span", { class: "pc-meta pc-desc" }, p.description || " ")));
@@ -1791,8 +1852,10 @@
   }
   function syncRunLevels() {
     const { levels } = runLevels();
+    // "all" follows the bench: switching to a bench with more levels selects them too
+    if (runForm.allLevels) { runForm.levels = new Set(levels); return; }
     for (const l of [...runForm.levels]) if (!levels.includes(l)) runForm.levels.delete(l);
-    if (!runForm.levels.size && levels.length) runForm.levels.add(levels[0]);
+    if (!runForm.levels.size && levels.length) runForm.levels = new Set(levels);
   }
   function renderLevelChips() {
     const box = $("#level-chips");
@@ -1807,7 +1870,7 @@
     const names = new Map(((state.info && state.info.level_info) || []).map((x) => [x.level, x.name]));
     for (const l of levels) box.append(h("button", { type: "button", class: "chip", "aria-pressed": runForm.levels.has(l) ? "true" : "false",
       title: [names.get(l), counts[l] != null ? `${counts[l]} tasks` : ""].filter(Boolean).join(" · ") || null,
-      onclick: () => { runForm.levels.has(l) ? runForm.levels.delete(l) : runForm.levels.add(l); renderLevelChips(); updateEstimate(); } },
+      onclick: () => { runForm.levels.has(l) ? runForm.levels.delete(l) : runForm.levels.add(l); runForm.allLevels = levels.every((x) => runForm.levels.has(x)); renderLevelChips(); updateEstimate(); } },
       "L" + l + (counts[l] != null && counts[l] !== 10 ? ` (${counts[l]})` : "")));
   }
   function formSettings() {
@@ -1820,6 +1883,7 @@
       runs: Number($("#f-runs").value) || 1,
       temperature: Number($("#f-temp").value) || 0,
       max_tokens: Number($("#f-max").value) || 2048,
+      think_max_tokens: Number($("#f-think-max").value) || 8000,
       timeout_seconds: Number($("#f-timeout").value) || 300,
       seed: 42,
     };
@@ -1847,7 +1911,7 @@
       }
       if (runForm.provider !== "openrouter") box.append(h("div", null, "If a daily limit is reached the run stops cleanly; resume it the next day."));
     } else if (s.modes.includes("on")) {
-      box.append(h("div", null, "Thinking runs can take minutes per answer on a laptop; raise max tokens to 2048+ so answers are not cut off."));
+      box.append(h("div", null, "Thinking runs can take minutes per answer on a laptop. Answers cut off by the thinking token cap are not scored."));
     }
   }
   // per-run provider settings from the form (OpenRouter only)
@@ -1906,12 +1970,42 @@
     if (p.keys_url && !p.key_set) note.append(h("a", { href: p.keys_url, target: "_blank", rel: "noopener" }, "Get a key"));
     store.set("provider", name);
     loadModels();
+    loadRunHistory();
+  }
+  // each model's latest pass rate on the chosen benches (Models across apps data: errors and cut-off answers left out)
+  async function loadRunHistory() {
+    try { runForm.history = await api("/api/across"); } catch (e) { runForm.history = null; }
+    if (runForm.models.length || (runForm.manual || []).length) renderModelList();
+  }
+  function modelHistory(id) {
+    const hist = runForm.history;
+    if (!hist) return null;
+    let p = 0, n = 0;
+    const parts = [];
+    for (const row of hist.rows || []) {
+      if (row.model !== id || (row.provider || "ollama") !== runForm.provider) continue;
+      for (const prof of runForm.profiles) {
+        const c = (row.cells || {})[prof];
+        if (!c || !c.scored) continue;
+        p += c.passed; n += c.scored;
+        parts.push(`${profileLabel(prof)} · ${row.mode === "on" ? "thinking" : row.mode === "off" ? "no thinking" : "default thinking"} · ${row.variant === "example" ? "example" : "plain"}: ` +
+          `${c.passed}/${c.scored} (${pct(c.passed / c.scored)})${c.current ? "" : ", older bench version"}`);
+      }
+    }
+    return n ? { rate: p / n, passed: p, scored: n, parts } : null;
+  }
+  function historyBadge(id) {
+    const hst = modelHistory(id);
+    if (!hst) return null;
+    const band = hst.rate >= 0.8 ? "hi" : hst.rate >= 0.5 ? "mid" : "lo";
+    return h("span", { class: "pc-hist " + band, title: "Latest pass rate on the selected bench" + (runForm.profiles.size > 1 ? "es" : "") +
+      " (cut-off answers and errors not counted):\n" + hst.parts.join("\n") }, pct(hst.rate) + " before");
   }
   function renderManualModels(list) {
     for (const id of runForm.manual || []) {
       list.append(h("label", { class: "pick-card", title: id },
         h("input", { type: "checkbox", checked: runForm.selected.has(id), onchange: (e) => { e.target.checked ? runForm.selected.add(id) : runForm.selected.delete(id); updateEstimate(); } }),
-        h("span", { class: "pc-name" }, id), h("span", { class: "pc-meta" }, "added by you")));
+        h("span", { class: "pc-name" }, id), h("span", { class: "pc-meta" }, historyBadge(id), "added by you")));
     }
   }
   async function resumeRun(id, name) {
@@ -1972,8 +2066,9 @@
     const k = [r.model, r.mode || "default", r.variant || "plain", prof].join("|");
     if (!state.lanes.has(k)) state.lanes.set(k, { model: r.model, mode: r.mode || "default", variant: r.variant || "plain", profile: prof, cells: [], p: 0, n: 0, sec: 0 });
     const lane = state.lanes.get(k);
-    const kind = r.skipped ? "s" : r.error ? "e" : r.pass ? "p" : "f";
+    const kind = r.skipped ? "s" : r.error ? "e" : r.pass ? "p" : isCapped(r) ? "c" : "f";
     lane.cells.push(kind);
+    (lane.results = lane.results || []).push(r);
     if (kind === "p" || kind === "f") { lane.n++; if (kind === "p") lane.p++; lane.sec += r.seconds || 0; }
   }
   function renderLanes(box) {
@@ -1994,11 +2089,28 @@
       }
       const cells = row.children[2];
       // append only the new cells, so earlier ones don't animate again
-      for (let i = cells.childElementCount; i < lane.cells.length; i++) cells.append(h("i", { class: lane.cells[i], title: { p: "pass", f: "fail", e: "error", s: "skipped" }[lane.cells[i]] }));
+      for (let i = cells.childElementCount; i < lane.cells.length; i++) {
+        const kind = lane.cells[i], r = (lane.results || [])[i];
+        const cell = h("i", { class: kind, "aria-label": CELL_NAME[kind] });
+        if (r) attachTip(cell, () => cellTip(r, kind));
+        cells.append(cell);
+      }
       const rate = row.children[3];
       rate.innerHTML = "";
       rate.append(h("b", null, lane.n ? pct(lane.p / lane.n) : "–"), h("span", null, lane.n ? secs(lane.sec / lane.n) : ""));
     }
+  }
+  const CELL_NAME = { p: "pass", f: "fail", e: "error", s: "skipped", c: "cut off by the token cap" };
+  // hover card for a runner cell: what was asked, what came back and why it was scored that way
+  function cellTip(r, kind) {
+    const head = { p: "Pass", f: "Fail", e: "Error", s: "Skipped", c: "Cut off: not counted" }[kind];
+    const why = kind === "f" ? r.reason : kind === "c" ? `The model hit the token cap before finishing${r.reasoning_chars ? ` (${r.reasoning_chars.toLocaleString()} characters of thinking)` : ""}. Raise max tokens to score it.`
+      : kind === "e" || kind === "s" ? r.error : "";
+    const ans = (r.response || "").trim();
+    return `<b>${esc(head)}</b> <span class="t-sub">· L${esc(r.level)} · ${esc(r.task_id)}</span>` +
+      (why ? `<div class="tip-why">${esc(why)}</div>` : "") +
+      (kind !== "e" && kind !== "s" ? `<pre class="tip-log">${esc(ans ? (ans.length > 600 ? ans.slice(0, 600) + "…" : ans) : "(empty answer)")}</pre>` : "") +
+      `<span class="t-sub">${secs(r.seconds)} · ${(r.completion_tokens || 0).toLocaleString()} tokens${r.done_reason ? " · stop: " + esc(r.done_reason) : ""}</span>`;
   }
   // the Running card: the latest run, live or just finished
   function renderProgress() {
@@ -2028,7 +2140,8 @@
     }
     const done = cur.done || 0, total = cur.total || 0;
     const feed = state.feed || [];
-    const att = feed.filter((r) => !r.skipped && !r.error);
+    const capped = feed.filter(isCapped);
+    const att = feed.filter((r) => !r.skipped && !r.error && !isCapped(r));
     const errs = feed.filter((r) => !r.skipped && r.error);
     const passed = att.filter((r) => r.pass).length;
     const busy = errs.some((r) => /rate-limited|^not run/.test(r.error));
@@ -2038,7 +2151,8 @@
     $("#lv-fill").style.width = `${total ? (done / total) * 100 : 0}%`;
     $("#lv-pct").textContent = total ? Math.round((done / total) * 100) + "%" : "";
     $("#lv-line").textContent = `${att.length ? pct(passed / att.length) : "–"} of answers passed` +
-      (errs.length ? ` · ${errs.length} error${errs.length > 1 ? "s" : ""} (not scored)` : "") + (cur.error ? ` · ${cur.error}` : "");
+      (errs.length ? ` · ${errs.length} error${errs.length > 1 ? "s" : ""} (not scored)` : "") +
+      (capped.length ? ` · ${capped.length} cut off by the token cap (not scored)` : "") + (cur.error ? ` · ${cur.error}` : "");
     const hint = $("#lv-hint");
     hint.innerHTML = "";
     if (busy) hint.append(h("div", { class: "banner warn-note" }, BUSY_HINT));
@@ -2062,8 +2176,8 @@
     list.innerHTML = "";
     for (const r of feed.slice(-200).reverse()) {
       list.append(h("div", { class: "feed-row" },
-        h("span", { class: r.skipped ? "muted" : r.error ? "bad" : r.pass ? "ok" : "bad" },
-          r.skipped ? "skip" : r.error ? (/^not run/.test(r.error) ? "not sent" : "error") : r.pass ? "pass" : "fail"),
+        h("span", { class: r.skipped || isCapped(r) ? "muted" : r.error ? "bad" : r.pass ? "ok" : "bad" },
+          r.skipped ? "skip" : r.error ? (/^not run/.test(r.error) ? "not sent" : "error") : r.pass ? "pass" : isCapped(r) ? "cut off" : "fail"),
         h("span", { class: "resp", title: r.error || r.response }, `${r.model} · ${r.mode} · ${r.variant} · ${r.task_id} — ${r.skipped ? r.error : (r.error || r.response || "(empty)")}`),
         h("span", { class: "num muted" }, secs(r.seconds)), h("span", { class: "num muted" }, (r.completion_tokens || 0) + " tok")));
     }
@@ -2085,7 +2199,10 @@
       state.lastFinished = Object.assign({}, state.active || {}, { id: ev.run_id, status: ev.status, error: ev.error, done: ev.done, total: ev.total,
         errors: ev.errors || 0, resumable: ev.resumable || 0 });
       state.active = null;
-      state.loaded.delete(ev.run_id);
+      // keep the copy we have until the fresh one arrives: deleting it here left the graphs empty
+      // if anything redrew the result before refreshAll finished
+      const had = state.loaded.get(ev.run_id);
+      if (had) had.stale = true;
       renderProgress();
       toast(ev.status === "done" ? "The run finished. Open it from the Running card or Results." : `The run ${ev.status}` + (ev.error ? `: ${ev.error}` : "."));
       if (!STATIC) refreshAll();
@@ -2715,6 +2832,7 @@
       out.append(...[
         list("New categories", r.new_categories),
         list("New levels", (r.new_levels || []).map((l) => "Level " + l)),
+        r.system_prompt_changed ? h("div", { class: "note small" }, "The reply also replaces the bench's system prompt.") : null,
         list("Will overwrite these existing tasks", r.updated),
         list("Will delete", r.mode === "replace" ? r.removed : [], "bad"),
         list("Warnings", r.warnings)].filter(Boolean));
@@ -2731,7 +2849,8 @@
       $("#lib-dialog").close();
       const r = j.report;
       await libraryChanged(`Imported: ${r.added.length} added, ${r.updated.length} updated, ${r.unchanged} unchanged` +
-        (r.removed.length ? `, ${r.removed.length} deleted` : "") + (r.skipped ? `, ${r.skipped} left out` : "") + ".");
+        (r.removed.length ? `, ${r.removed.length} deleted` : "") + (r.skipped ? `, ${r.skipped} left out` : "") +
+        (r.system_prompt_changed ? ", system prompt updated" : "") + ".");
     }
 
     function show(n) {
@@ -2774,9 +2893,10 @@
         report();
         const r = st.report;
         const current = st.checkedFor === key();
-        const n = r && st.ok ? r.added.length + r.updated.length + r.removed.length + (r.new_categories || []).length : 0;
+        const n = r && st.ok ? r.added.length + r.updated.length + r.removed.length + (r.new_categories || []).length + (r.system_prompt_changed ? 1 : 0) : 0;
         const blocked = !!(r && r.skipped && !leave.checked);
-        const label = r && st.ok ? `Import ${r.added.length + r.updated.length} task${r.added.length + r.updated.length === 1 ? "" : "s"}` : "Import";
+        const nt = r && st.ok ? r.added.length + r.updated.length : 0;
+        const label = r && st.ok ? (nt || !r.system_prompt_changed ? `Import ${nt} task${nt === 1 ? "" : "s"}` : "Update the system prompt") + (nt && r.system_prompt_changed ? " and the system prompt" : "") : "Import";
         foot = [back(3), cancel(),
           h("button", { type: "button", class: "primary", disabled: !current || !st.ok || !d.writable || !n || blocked, title: blocked ? "Tick “Leave out” to import the rest" : null, onclick: doImport }, label)];
         body = [out];
@@ -2791,6 +2911,65 @@
     mode.onchange = () => { st.checkedFor = null; };
     level.onchange = () => { st.checkedFor = null; };
     show(st.step);
+  }
+  // Refine bench: a prompt that has an assistant review the wrong answers of the selected runs against the
+  // bench (system prompt, prompts, checks, gold) and reply with fixes; the reply goes through the usual import
+  async function openRefine() {
+    const prof = state.filters.profile;
+    if (!MODEL || !prof || prof === "__all") { toast("Choose one bench in View options first: a refine prompt reviews one bench."); return; }
+    const strip = (id) => (prof !== "default" && id.startsWith(prof + "/") ? id.slice(prof.length + 1) : id);
+    // what the view shows (filters, excluded models), answers only: errors and cut-off answers say nothing about the bench
+    const rows = filtered(MODEL).filter((r) => r.profile === prof && !r.skipped && !r.error);
+    const stats = {}, answers = [];
+    for (const r of rows) {
+      const id = strip(r.task_id);
+      const s = (stats[id] = stats[id] || { answered: 0, passed: 0 });
+      s.answered++;
+      if (r.pass) s.passed++;
+      else answers.push({ task_id: id, model: r.model, mode: r.mode, variant: r.variant, response: String(r.response || "").slice(0, 1500), reason: r.reason || "" });
+    }
+    const failedTasks = new Set(answers.map((a) => a.task_id)).size;
+    const name = profileLabel(prof);
+    const notes = h("textarea", { rows: 2, placeholder: "optional, e.g. “I think the date rules are unclear”, “keep scam checks strict”" });
+    const out = h("textarea", { rows: 14, class: "mono", readonly: true, spellcheck: "false" });
+    const copied = h("span", { class: "muted small" });
+    const body = {
+      runs: MODEL.runs.map((r) => r.name || r.id), models: [...new Set(rows.map((r) => r.model))],
+      answers, stats,
+    };
+    async function build() {
+      copied.textContent = "";
+      try {
+        out.value = (await api(`/api/library/refine-prompt?profile=${encodeURIComponent(prof)}`,
+          { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ notes: notes.value }, body)) })).prompt;
+      } catch (e) { out.value = ""; copied.textContent = "Could not build the prompt: " + e.message; }
+    }
+    async function copy() {
+      if (!out.value) await build();
+      try { await navigator.clipboard.writeText(out.value); copied.textContent = "Copied ✓"; }
+      catch (e) { out.select(); document.execCommand("copy"); copied.textContent = "Copied ✓"; }
+    }
+    async function paste() {
+      setLibProfile(prof);
+      try { await loadLibrary(); } catch (e) { toast("Could not open the bench: " + e.message); return; }
+      openImport();
+    }
+    notes.onchange = build;
+    openDialog("Refine " + name, h("div", { class: "tiles" },
+      h("p", { class: "sub", style: "margin:0" }, answers.length
+        ? `${answers.length} wrong answer${answers.length === 1 ? "" : "s"} on ${failedTasks} of ${Object.keys(stats).length} tasks, from the runs and filters in view. ` +
+          "The prompt gives an assistant the bench's system prompt, each failed task with its check and gold answer, and the wrong answers, " +
+          "and asks it to tell model mistakes from bench mistakes and fix only the bench's. Answers cut off by the token cap and request errors are left out."
+        : "No wrong answers in view: nothing to review."),
+      h("label", { class: "field" }, h("span", null, "Your notes for the reviewer ", h("span", { class: "muted" }, "(optional)")), notes),
+      out,
+      h("ol", { class: "steps small" },
+        h("li", null, "Paste the prompt into Claude, ChatGPT or any assistant."),
+        h("li", null, "It replies with a review and one JSON block: only the tasks it changed, and the system prompt if it changed it."),
+        h("li", null, "Paste the whole reply: every task is checked, and you see what changes, before anything is saved."))),
+      [copied, h("button", { type: "button", onclick: copy, disabled: !answers.length }, "Copy prompt"),
+        h("button", { type: "button", class: "primary", onclick: paste }, "Paste the reply →")], true);
+    if (answers.length) { await build(); copy(); }
   }
   const openAIPrompt = () => openAddTasks(1);
   const openImport = (prefill) => openAddTasks(prefill ? 4 : 3, prefill);
@@ -2815,7 +2994,7 @@
     for (const b of $$("#lib-tabs button")) b.onclick = () => { lib.tab = b.dataset.tab; showLibTab(); };
     $("#lib-run").onclick = () => {
       runForm.profiles = new Set([lib.profile]); store.set("runProfiles", [...runForm.profiles]);
-      syncRunLevels(); openCard("run");
+      runForm.allLevels = true; syncRunLevels(); openCard("run");
     };
     $("#lib-meta").onclick = () => openCard("meta");
   }
@@ -3606,7 +3785,7 @@
   }
   function runBench(id) {
     runForm.profiles = new Set([id]); store.set("runProfiles", [...runForm.profiles]);
-    syncRunLevels();
+    runForm.allLevels = true; syncRunLevels();
     openCard("run");
   }
   async function addTasksTo(id) {
@@ -3835,7 +4014,7 @@
       // every visit starts on This Mac; each kind remembers its last provider
       if (((state.info && state.info.providers) || []).some((p) => providerKind(p) === "local")) selectKind("local");
       else selectProvider("ollama");
-    }
+    } else loadRunHistory(); // runs may have finished since the last visit
   }
 
   // ---- Custom view: tick runs, choose the bench
@@ -3899,7 +4078,7 @@
 
   // ---- colour schemes: the app's own (sage and terracotta) plus the 15 MoniForge schemes. Layout never changes;
   // only the frame colours do. Data colours stay fixed so charts read the same in every scheme.
-  const SCHEMES = [["","LLM Bench","#886653","#36463b","#c08a6c","#dce5da"],["verdure","Verdure","#141a14","#8ec78e","#f2ede6","#2d5a2d"],["coastal-mist","Coastal Mist","#16242a","#b0d0c5","#e8edf0","#2a4250"],["heritage-cedar","Heritage Cedar","#1f140e","#dba887","#f4ecdc","#5e382a"],["mineral-indigo","Mineral Indigo","#0f1e3a","#b5cce8","#efe9da","#15294a"],["wintergreen-tundra","Wintergreen Tundra","#14201e","#caddd8","#f0e8d8","#3d5848"],["vault-navy","Vault Navy","#0a1322","#b5cce8","#f2eee6","#0a1a30"],["federal-slate","Federal Slate","#131c26","#b8cce0","#eeede8","#152634"],["crimson-ledger","Crimson Ledger","#1f1414","#dba8b5","#f0eae0","#4e1e22"],["clinical-sage","Clinical Sage","#10231f","#c5ddd0","#f4f8f4","#2a5a52"],["sun-bleached-sand","Sun Bleached Sand","#2e1b14","#f0aa9d","#f5ecd8","#844538"],["petal-champagne","Petal Champagne","#2e1820","#e8c0cc","#f8f0ec","#5a3340"],["atelier-ochre","Atelier Ochre","#2a1b10","#e8b898","#f5efe3","#6a3823"],["workshop-graphite","Workshop Graphite","#14141a","#dcdce0","#eeeae2","#1f1f23"],["studio-aubergine","Studio Aubergine","#20141a","#d8bfd0","#f5f0ec","#2a1b28"],["onyx-plasma","Onyx Plasma","#0f0f1a","#c0b5e0","#f5f3f0","#10101d"]];
+  const SCHEMES = [["","Strength Radar","#886653","#36463b","#c08a6c","#dce5da"],["verdure","Verdure","#141a14","#8ec78e","#f2ede6","#2d5a2d"],["coastal-mist","Coastal Mist","#16242a","#b0d0c5","#e8edf0","#2a4250"],["heritage-cedar","Heritage Cedar","#1f140e","#dba887","#f4ecdc","#5e382a"],["mineral-indigo","Mineral Indigo","#0f1e3a","#b5cce8","#efe9da","#15294a"],["wintergreen-tundra","Wintergreen Tundra","#14201e","#caddd8","#f0e8d8","#3d5848"],["vault-navy","Vault Navy","#0a1322","#b5cce8","#f2eee6","#0a1a30"],["federal-slate","Federal Slate","#131c26","#b8cce0","#eeede8","#152634"],["crimson-ledger","Crimson Ledger","#1f1414","#dba8b5","#f0eae0","#4e1e22"],["clinical-sage","Clinical Sage","#10231f","#c5ddd0","#f4f8f4","#2a5a52"],["sun-bleached-sand","Sun Bleached Sand","#2e1b14","#f0aa9d","#f5ecd8","#844538"],["petal-champagne","Petal Champagne","#2e1820","#e8c0cc","#f8f0ec","#5a3340"],["atelier-ochre","Atelier Ochre","#2a1b10","#e8b898","#f5efe3","#6a3823"],["workshop-graphite","Workshop Graphite","#14141a","#dcdce0","#eeeae2","#1f1f23"],["studio-aubergine","Studio Aubergine","#20141a","#d8bfd0","#f5f0ec","#2a1b28"],["onyx-plasma","Onyx Plasma","#0f0f1a","#c0b5e0","#f5f3f0","#10101d"]];
   function applyScheme(id) {
     const root = document.documentElement;
     if (id && SCHEMES.some((x) => x[0] === id)) root.dataset.scheme = id; else delete root.dataset.scheme;
@@ -3923,7 +4102,7 @@
       end: h("div", { class: "seg" }, [["light", "Light"], ["dark", "Dark"], [null, "System"]].map(([v, l]) => h("button", { type: "button", "aria-pressed": theme === v ? "true" : "false",
         onclick: () => { store.set("theme", v); applyTheme(v); } }, l))) }));
     box.append(h("div", { class: "tile scheme-tile" }, h("div", { class: "t-main" }, h("div", { class: "t-title" }, "Colour scheme"),
-      h("div", { class: "t-sub" }, "LLM Bench's own, or one of the MoniForge schemes. Charts keep their colours.")), schemePicker()));
+      h("div", { class: "t-sub" }, "Strength Radar's own, or one of the MoniForge schemes. Charts keep their colours.")), schemePicker()));
     if (!STATIC) {
       const cc = ((state.info && state.info.providers) || []).find((p) => p.name === "claude-code");
       const ccSw = h("input", { type: "checkbox", class: "switch", checked: claudeCodeOn(), "aria-label": "Use my local Claude Code login",
@@ -4126,6 +4305,7 @@
       else setStack(["home", "run"]);
     };
     $("#stage-btn").onclick = () => setStage(!state.stage);
+    if (STATIC) $("#refine-btn").hidden = true; else $("#refine-btn").onclick = openRefine;
     $("#filters-btn").onclick = (e) => openPop($("#filter-pop"), e.currentTarget, null, "filters");
     $("#cols-btn").onclick = (e) => openPop($("#menu-pop"), e.currentTarget, renderColsMenu, "cols");
     $("#pareto-toggle").onclick = () => {
@@ -4203,7 +4383,9 @@
       $("#model-search").oninput = renderModelList;
       for (const b of $$(".presets button")) b.onclick = () => {
         const [a, z] = b.dataset.levels === "all" ? [1, 99] : b.dataset.levels.split("-").map(Number);
-        runForm.levels = new Set(runLevels().levels.filter((l) => l >= a && l <= (z || a)));
+        const all = runLevels().levels;
+        runForm.levels = new Set(all.filter((l) => l >= a && l <= (z || a)));
+        runForm.allLevels = all.every((l) => runForm.levels.has(l));
         renderLevelChips(); updateEstimate();
       };
       $("#run-form").addEventListener("input", updateEstimate);

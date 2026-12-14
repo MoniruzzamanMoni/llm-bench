@@ -92,6 +92,8 @@ type RunMeta struct {
 	Scored     int                           `json:"scored"`
 	// Errors counts requests that ended in an error (rate limits, timeouts …).
 	Errors int `json:"errors"`
+	// CutOff counts wrong answers that hit the token cap: not scored.
+	CutOff int `json:"cut_off,omitempty"`
 	// Resumable is how many requests resuming would send: errors plus, for runs
 	// made by this app, requests never sent because the run stopped early.
 	Resumable int    `json:"resumable"`
@@ -110,6 +112,10 @@ func (f *RunFile) Meta() RunMeta {
 		}
 		if r.Error != "" {
 			m.Errors++
+			continue
+		}
+		if r.CutOff() {
+			m.CutOff++
 			continue
 		}
 		m.Scored++

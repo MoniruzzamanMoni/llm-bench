@@ -309,3 +309,182 @@ func BenchPromptFor(fallback []Task, app *AppPrompt) string {
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// RefineAnswer is one wrong answer from a run, sent by the dashboard.
+type RefineAnswer struct {
+	TaskID   string `json:"task_id"`
+	Model    string `json:"model"`
+	Mode     string `json:"mode"`
+	Variant  string `json:"variant"`
+	Response string `json:"response"`
+	Reason   string `json:"reason"`
+}
+
+// RefineStat is how a task fared in the reviewed runs.
+type RefineStat struct {
+	Answered int `json:"answered"`
+	Passed   int `json:"passed"`
+}
+
+// RefineOptions describe the runs whose failures an assistant should review.
+type RefineOptions struct {
+	Runs    []string              `json:"runs"`
+	Models  []string              `json:"models"`
+	Answers []RefineAnswer        `json:"answers"`
+	Stats   map[string]RefineStat `json:"stats"`
+	Notes   string                `json:"notes"`
+}
+
+// refineAnswersPerTask caps the distinct wrong answers shown per task, so the
+// prompt stays a size every assistant accepts.
+const refineAnswersPerTask = 8
+
+// RefinePrompt returns instructions for an assistant to review a run's wrong
+// answers against the bench (system prompt, prompts, checks, gold answers),
+// tell model mistakes from bench mistakes, and reply with a bundle that fixes
+// only the bench mistakes. The reply imports with merge, so it updates tasks
+// by id; profile.system_prompt, when present, replaces the system prompt.
+func (l *Library) RefinePrompt(o RefineOptions) string {
+	tasks, meta := l.Snapshot()
+	byID := map[string]Task{}
+	for _, t := range tasks {
+		byID[t.ID] = t
+	}
+	// wrong answers per task, identical answers merged
+	type group struct {
+		answer, reason string
+		who            []string
+	}
+	groups := map[string][]*group{}
+	var order []string
+	for _, a := range o.Answers {
+		if _, ok := byID[a.TaskID]; !ok {
+			continue
+		}
+		if _, seen := groups[a.TaskID]; !seen {
+			order = append(order, a.TaskID)
+		}
+		key := strings.Join(strings.Fields(a.Response), " ")
+		who := a.Model + " (" + a.Mode + " thinking"
+		if a.Variant == VariantExample {
+			who += ", worked example"
+		}
+		who += ")"
+		found := false
+		for _, g := range groups[a.TaskID] {
+			if strings.Join(strings.Fields(g.answer), " ") == key {
+				g.who = append(g.who, who)
+				found = true
+				break
+			}
+		}
+		if !found {
+			groups[a.TaskID] = append(groups[a.TaskID], &group{answer: a.Response, reason: a.Reason, who: []string{who}})
+		}
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := byID[order[i]], byID[order[j]]
+		if a.Level != b.Level {
+			return a.Level < b.Level
+		}
+		return a.ID < b.ID
+	})
+
+	var b strings.Builder
+	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
+	p("Review the failed answers of a benchmark run and fix the benchmark where it is wrong.\n\n")
+	p("The benchmark comes from LLM Strength Radar, a tool that tests language models with short prompts scored automatically by a check. ")
+	p("Models answered the tasks below and got them wrong. Your job is to decide, task by task, whether the model or the benchmark is at fault.\n\n")
+	p("## How to judge\n\n")
+	p("- **Model is wrong**: the prompt and the system prompt are clear, the gold answer is right, and the check accepts every correct answer and rejects wrong ones. Keep the task as it is. A task being hard, or most models failing it, is NOT a reason to change it.\n")
+	p("- **Bench is wrong**, when one of these holds:\n")
+	p("  - the gold answer is wrong (work it out yourself, step by step, before deciding);\n")
+	p("  - the check rejects a correct answer (too strict: wording, case, format the prompt never asked for) or accepts a wrong one (too loose: e.g. a regex that matches a field anywhere in the reply);\n")
+	p("  - the prompt or the system prompt is ambiguous or contradicts itself, so a careful reader could reasonably give the model's answer;\n")
+	p("  - the expected answer would make a real app do something harmful or absurd.\n")
+	p("- Fix only bench mistakes, with the smallest change that removes them. Keep each task's id, level, category and difficulty: do not make a task easier, do not drop distractors, do not hint at the answer in the prompt.\n")
+	p("- A rule that is missing from the system prompt and makes several tasks ambiguous is best fixed once there, rather than in every task.\n\n")
+
+	p("## The bench\n\n")
+	p("- Name: %s\n", firstNonEmpty(meta.Name, l.id))
+	if meta.Description != "" {
+		p("- Purpose: %s\n", meta.Description)
+	}
+	if len(o.Runs) > 0 {
+		p("- Runs reviewed: %s\n", strings.Join(o.Runs, "; "))
+	}
+	if len(o.Models) > 0 {
+		p("- Models: %s\n", strings.Join(o.Models, ", "))
+	}
+	for _, c := range meta.Categories {
+		p("- Category `%s`: %s\n", c.ID, strings.TrimSpace(strings.Trim(c.Label+" — "+c.Description, " —")))
+	}
+	for _, x := range meta.Levels {
+		p("- Level %d: %s\n", x.Level, strings.TrimSpace(x.Name+". "+x.Description))
+	}
+	if meta.SystemPrompt != "" {
+		p("\nEvery task is sent with this system prompt:\n\n```text\n%s\n```\n", meta.SystemPrompt)
+	} else {
+		p("\nThe tasks are sent without a system prompt.\n")
+	}
+	if n := strings.TrimSpace(o.Notes); n != "" {
+		p("\nNotes from the bench owner: %s\n", n)
+	}
+
+	p("\n## Failed tasks (%d)\n\n", len(order))
+	if len(order) == 0 {
+		p("(No wrong answers in the selected runs.)\n\n")
+	}
+	for _, id := range order {
+		t := byID[id]
+		st := o.Stats[id]
+		p("### %s · level %d · %s", t.ID, t.Level, t.Category)
+		if st.Answered > 0 {
+			p(" · %d of %d answers passed", st.Passed, st.Answered)
+		}
+		p("\n\nTask (as stored):\n\n```json\n")
+		data, _ := marshalRaw(t)
+		p("%s\n```\n\nWrong answers:\n\n", data)
+		gs := groups[id]
+		sort.SliceStable(gs, func(i, j int) bool { return len(gs[i].who) > len(gs[j].who) })
+		for i, g := range gs {
+			if i == refineAnswersPerTask {
+				p("- … and %d more different wrong answers\n", len(gs)-i)
+				break
+			}
+			ans := strings.TrimSpace(g.answer)
+			if r := []rune(ans); len(r) > 700 {
+				ans = string(r[:700]) + " …(cut)"
+			}
+			if ans == "" {
+				ans = "(empty)"
+			}
+			who := strings.Join(g.who, ", ")
+			if len(g.who) > 3 {
+				who = fmt.Sprintf("%d answers: %s, …", len(g.who), strings.Join(g.who[:3], ", "))
+			}
+			p("- %s\n  ```\n  %s\n  ```\n  check said: %s\n", who, strings.ReplaceAll(ans, "\n", "\n  "), firstNonEmpty(g.reason, "wrong"))
+		}
+		p("\n")
+	}
+
+	b.WriteString(taskRulesText())
+	b.WriteString(checkTypesText())
+	p("\n## Reply\n\n")
+	p("1. First a short review: one line per failed task, `task id: model wrong` or `task id: bench fix`, with the reason in a few words.\n")
+	p("2. Then ONE JSON object in a ```json fenced block, nothing after it:\n\n")
+	p("```json\n{\n  \"format\": %q,\n  \"version\": 1,\n  \"profile\": {\"system_prompt\": \"the whole new system prompt, only if you changed it\"},\n  \"tasks\": [ only the tasks you changed, complete, with their original ids ]\n}\n```\n\n", BundleFormat)
+	p("- Leave out `profile` when the system prompt stays as it is. When you change it, write the whole new text, not a diff.\n")
+	p("- Each changed task keeps its `id`, `level` and `category` and has every field: `prompt`, `check`, `gold` and `example`. Its gold MUST pass its own check, and its example answer must NOT pass it.\n")
+	p("- If the bench needs no change, reply with `\"tasks\": []` and no `profile`.\n")
+	return b.String()
+}
+
+func firstNonEmpty(a ...string) string {
+	for _, s := range a {
+		if strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
