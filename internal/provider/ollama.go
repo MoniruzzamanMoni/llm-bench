@@ -46,6 +46,9 @@ func (o *Ollama) Chat(ctx context.Context, req Request) (*Response, error) {
 	if req.Think != nil {
 		body["think"] = *req.Think
 	}
+	if len(req.ReplySchema) > 0 {
+		body["format"] = req.ReplySchema
+	}
 	opts := map[string]any{}
 	if req.MaxTokens > 0 {
 		opts["num_predict"] = req.MaxTokens
@@ -110,8 +113,10 @@ func (o *Ollama) Models(ctx context.Context) ([]Model, error) {
 	}
 	var resp struct {
 		Models []struct {
-			Name string  `json:"name"`
-			Size float64 `json:"size"`
+			Name        string  `json:"name"`
+			Size        float64 `json:"size"`
+			RemoteModel string  `json:"remote_model"`
+			RemoteHost  string  `json:"remote_host"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(data, &resp); err != nil {
@@ -119,7 +124,9 @@ func (o *Ollama) Models(ctx context.Context) ([]Model, error) {
 	}
 	out := make([]Model, 0, len(resp.Models))
 	for _, m := range resp.Models {
-		out = append(out, Model{ID: m.Name, Name: m.Name, Free: true, Reasoning: "unknown", Size: int64(m.Size)})
+		_, tag, _ := strings.Cut(m.Name, ":")
+		cloud := m.RemoteModel != "" || m.RemoteHost != "" || tag == "cloud" || strings.HasSuffix(tag, "-cloud")
+		out = append(out, Model{ID: m.Name, Name: m.Name, Free: true, Reasoning: "unknown", Size: int64(m.Size), Cloud: cloud})
 	}
 	return out, nil
 }

@@ -14,6 +14,8 @@ import (
 func (s *Server) appRoutes() {
 	s.mux.HandleFunc("POST /api/providers/test", s.testProvider)
 	s.mux.HandleFunc("GET /api/across", s.across)
+	s.mux.HandleFunc("POST /api/tools/bench", s.toolBench)
+	s.mux.HandleFunc("GET /api/tools/{id}/ranking", s.toolRanking)
 }
 
 // testProvider sends one tiny request, so a builder or judge choice can be
@@ -89,6 +91,15 @@ type acrossApp struct {
 // none, the latest run on an older version, marked not current). Errors and
 // skipped requests are not scored, as in the result views.
 func (s *Server) across(w http.ResponseWriter, _ *http.Request) {
+	apps, rows, err := s.acrossTable()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"apps": apps, "rows": rows})
+}
+
+func (s *Server) acrossTable() ([]*acrossApp, []*acrossRow, error) {
 	apps := map[string]*acrossApp{}
 	var order []string
 	for _, p := range s.profiles.List() {
@@ -97,8 +108,7 @@ func (s *Server) across(w http.ResponseWriter, _ *http.Request) {
 	}
 	metas, err := s.cfg.Store.List()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+		return nil, nil, err
 	}
 	rows := map[string]*acrossRow{}
 	for _, m := range metas {
@@ -170,7 +180,7 @@ func (s *Server) across(w http.ResponseWriter, _ *http.Request) {
 	for _, id := range order {
 		outApps = append(outApps, apps[id])
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"apps": outApps, "rows": outRows})
+	return outApps, outRows, nil
 }
 
 // better reports whether cell a should replace b: a run on the current bench

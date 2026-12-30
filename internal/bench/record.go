@@ -1,6 +1,7 @@
 package bench
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -62,6 +63,11 @@ func TaskSetHashes(tasks []Task) map[string]string {
 			h.Write([]byte{0})
 		}
 		h.Write([]byte("system\x00" + ts[0].System))
+		if len(ts[0].ReplySchema) > 0 {
+			var c bytes.Buffer
+			_ = json.Compact(&c, ts[0].ReplySchema)
+			h.Write([]byte("\x00schema\x00" + c.String()))
+		}
 		out[name] = hex.EncodeToString(h.Sum(nil))[:12]
 	}
 	return out

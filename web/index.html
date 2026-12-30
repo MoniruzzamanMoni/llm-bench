@@ -23,11 +23,46 @@
       <div class="tiles" id="home-now"></div>
       <div class="cv-actions start" id="home-app-actions">
         <button type="button" class="primary" id="app-new">＋ New app</button>
+        <button type="button" id="tool-open">Test a tool</button>
         <button type="button" id="across-open">Models across apps</button>
       </div>
       <div class="tiles" id="home-apps"></div>
       <div class="strip stats" id="home-stats" role="group" aria-label="At a glance"></div>
       <div class="tiles" id="home-models"></div>
+    </div>
+    <footer class="cv-foot"></footer>
+  </section>
+
+  <!-- ============ TEST A TOOL ============ -->
+  <section class="cv" data-card="tool" aria-label="Test a tool" hidden>
+    <header class="cv-head">
+      <div class="cv-row"><div class="cv-eyebrow"><button type="button" class="cv-back" data-back>‹ <span class="cv-back-label"></span></button><span class="cv-crumb" id="tl-crumb">TEST A TOOL</span></div></div>
+      <h1 class="cv-title" id="tl-title">Paste what the tool copied.</h1>
+    </header>
+    <div class="cv-body">
+      <form id="tl-form" class="tiles" autocomplete="off">
+        <div class="tile tile-form" id="tl-paste">
+          <div class="t-sub">In the tool, press <b>Test models</b> beside the model menu. Then paste here.</div>
+          <div class="cv-actions start"><button type="button" class="primary" id="tl-paste-btn">Paste</button></div>
+          <label class="field"><span>Or paste it yourself, with ⌘V or Ctrl+V</span>
+            <textarea id="tl-text" class="mono" rows="4" spellcheck="false"></textarea></label>
+        </div>
+        <div class="tile tile-form" id="tl-found" hidden>
+          <div><div class="t-title" id="tl-name"></div><div class="t-sub" id="tl-desc"></div></div>
+          <div class="t-sub" id="tl-state"></div>
+        </div>
+        <div class="tile tile-form" id="tl-models-tile" hidden>
+          <div class="strip-label">Models on this computer</div>
+          <div id="tl-models" class="tl-models"></div>
+          <div class="t-sub" id="tl-count"></div>
+        </div>
+        <div class="form-error" id="tl-error" role="alert"></div>
+        <div class="cv-actions" id="tl-actions" hidden>
+          <span id="tl-save"></span>
+          <button type="button" id="tl-more">More settings</button>
+          <button type="submit" class="primary" id="tl-start">Start</button>
+        </div>
+      </form>
     </div>
     <footer class="cv-foot"></footer>
   </section>

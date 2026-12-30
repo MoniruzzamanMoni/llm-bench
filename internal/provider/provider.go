@@ -3,6 +3,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -23,6 +24,8 @@ type Request struct {
 	Seed        *int
 	// Timeout bounds each attempt (rate-limit waits and retries are not counted).
 	Timeout time.Duration
+	// ReplySchema forces the reply into a JSON schema. Only Ollama uses it.
+	ReplySchema json.RawMessage
 }
 
 // Response is a provider-independent chat response.
@@ -45,7 +48,8 @@ type Model struct {
 	Free          bool   `json:"free"`
 	Reasoning     string `json:"reasoning"` // "none", "optional", "mandatory" or "unknown"
 	ContextLength int    `json:"context_length,omitempty"`
-	Size          int64  `json:"size,omitempty"` // bytes on disk (Ollama)
+	Size          int64  `json:"size,omitempty"`  // bytes on disk (Ollama)
+	Cloud         bool   `json:"cloud,omitempty"` // an Ollama model that runs on a server
 }
 
 // Provider is implemented by every backend.
