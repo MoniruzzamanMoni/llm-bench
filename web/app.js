@@ -2157,7 +2157,7 @@
     hint.innerHTML = "";
     if (busy) hint.append(h("div", { class: "banner warn-note" }, BUSY_HINT));
     const tool = toolOf((cur.profiles || [])[0]);
-    if (tool && !a && cur.status === "done") hint.append(h("div", { class: "note" }, `Go back to ${tool.name}: its model menu now shows this ranking. For ${tool.name} on another computer, `, saveResults(tool.id, "save the results"), " and import them there."));
+    if (tool && !a && cur.status === "done") hint.append(h("div", { class: "note" }, `Go back to ${tool.name}: its model menu now shows this ranking. For ${tool.name} on another computer, `, saveResults(tool.id, "save"), " or ", copyResults(tool.id, "copy"), " the results and import them there."));
     const openResults = async () => {
       const rid = cur.id || cur.run_id;
       state.selectedRuns = new Set([rid]); state.excluded.clear(); selectionChanged(); state.loaded.delete(rid);
@@ -3848,7 +3848,7 @@
       h("span", { class: "pc-name" }, m.id),
       h("span", { class: "pc-meta" }, [m.size ? (m.size / 1e9).toFixed(1) + " GB" : "", m.was ? `${pct(m.was.passed / m.was.scored)}, tested ${ago(m.was.tested)}` : "not tested yet"].filter(Boolean).join(" · ")))));
     if (!tl.models.length && !$("#tl-error").textContent) $("#tl-error").textContent = "Ollama has no local model yet. Get one with: ollama pull granite4.2:3b";
-    $("#tl-save").replaceChildren(...(tl.models.some((m) => m.was) ? [saveResults(f.id, "Save results")] : []));
+    $("#tl-save").replaceChildren(...(tl.models.some((m) => m.was) ? [saveResults(f.id, "Save results"), copyResults(f.id, "Copy results")] : []));
     countTool();
   }
   const toolModels = () => (tl.models || []).filter((m) => !tl.off.has(m.id)).map((m) => m.id);
@@ -3894,6 +3894,17 @@
     } finally { renderDock(); }
   }
   const saveResults = (id, text) => h("a", { href: `/api/tools/${encodeURIComponent(id)}/ranking?download=1`, download: `${id}-results.json` }, text);
+  function copyResults(id, text) {
+    return h("button", { type: "button", class: "linky", onclick: async () => {
+      const get = async () => JSON.stringify(await api(`/api/tools/${encodeURIComponent(id)}/ranking`), null, 1);
+      try {
+        // Safari only allows this when the copy starts with the click, before the answer is there
+        if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/plain": get().then((t) => new Blob([t], { type: "text/plain" })) })]);
+        else await navigator.clipboard.writeText(await get());
+        toast("Results copied. Paste them in the tool, under Import results.");
+      } catch (e) { toast("The browser didn’t allow copying. Save the results as a file."); }
+    } }, text);
+  }
   function wireTool() {
     $("#tool-open").onclick = () => openTool();
     $("#tl-text").addEventListener("input", (e) => readTool(e.target.value));

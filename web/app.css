@@ -856,4 +856,5 @@ table.heat th button { background: none; padding: 0; border-radius: 4px; font: i
 
 /* Test a tool */
 .tl-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
-#tl-save a { display: inline-block; padding: 10px 6px; }
+.linky { border: 0; padding: 0; min-height: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+#tl-save > * { display: inline-block; padding: 10px 6px; }
