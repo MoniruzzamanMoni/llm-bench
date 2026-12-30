@@ -167,6 +167,9 @@ type Task struct {
 	Profile string `json:"-"`
 	// System is the profile's system prompt, set together with Profile.
 	System string `json:"-"`
+	// ReplySchema is the JSON schema the app forces replies into (ToolInfo),
+	// set together with System. Only Ollama gets it.
+	ReplySchema json.RawMessage `json:"-"`
 	// Example is an optional worked example for the "example" prompt variant.
 	// It must be a different item from the test, so the model cannot copy the answer.
 	Example *Example `json:"example,omitempty"`
@@ -193,13 +196,15 @@ type Example struct {
 //	          separators, currency signs and units around it are ignored
 //	json_schema answer is JSON that matches Schema (a subset of JSON Schema, see checks.go)
 type Check struct {
-	Type      string            `json:"type"`
-	Words     int               `json:"words,omitempty"`
-	Expected  string            `json:"expected,omitempty"`
-	Pattern   string            `json:"pattern,omitempty"`
-	Keys      []string          `json:"keys,omitempty"`
-	AnyWord   []string          `json:"any_word,omitempty"`
-	Contains  []string          `json:"contains,omitempty"`
+	Type     string   `json:"type"`
+	Words    int      `json:"words,omitempty"`
+	Expected string   `json:"expected,omitempty"`
+	Pattern  string   `json:"pattern,omitempty"`
+	Keys     []string `json:"keys,omitempty"`
+	AnyWord  []string `json:"any_word,omitempty"`
+	Contains []string `json:"contains,omitempty"`
+	// Excludes are strings a contains check does not accept in the reply.
+	Excludes  []string          `json:"excludes,omitempty"`
 	OneOf     []string          `json:"one_of,omitempty"`
 	Tolerance float64           `json:"tolerance,omitempty"`
 	Schema    json.RawMessage   `json:"schema,omitempty"`
@@ -332,8 +337,8 @@ func (c Check) validate() error {
 			return fmt.Errorf("json_keys check needs keys")
 		}
 	case "contains":
-		if len(nonEmpty(c.Contains)) == 0 {
-			return fmt.Errorf("contains check needs at least one string in contains")
+		if len(nonEmpty(c.Contains)) == 0 && len(nonEmpty(c.Excludes)) == 0 {
+			return fmt.Errorf("contains check needs at least one string in contains or excludes")
 		}
 	case "one_of":
 		if len(nonEmpty(c.OneOf)) == 0 {
@@ -403,7 +408,10 @@ func (c Check) Evaluate(response string) (pass bool, reason string) {
 		}
 		return true, ""
 	case "contains":
-		return evalContains(response, c.Contains)
+		if ok, why := evalContains(response, c.Contains); !ok {
+			return false, why
+		}
+		return evalExcludes(response, c.Excludes)
 	case "one_of":
 		for _, want := range c.OneOf {
 			if strings.TrimSpace(want) != "" && normalize(response) == normalize(want) {

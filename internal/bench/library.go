@@ -69,6 +69,8 @@ type Bundle struct {
 	Categories []Category  `json:"categories,omitempty"`
 	Levels     []LevelInfo `json:"levels,omitempty"`
 	Tasks      []Task      `json:"tasks"`
+	// Tool is set by apps that hand their own test questions over.
+	Tool *ToolInfo `json:"tool,omitempty"`
 }
 
 var defaultCategories = []Category{
@@ -212,6 +214,9 @@ func (l *Library) SetSystemPrompt(prompt string) error {
 // prompt. Called with mu held.
 func (l *Library) stamp(t Task) Task {
 	t.Profile, t.System = l.id, l.meta.SystemPrompt
+	if l.meta.App != nil && l.meta.App.Tool != nil {
+		t.ReplySchema = l.meta.App.Tool.ReplySchema
+	}
 	return t
 }
 
@@ -1059,6 +1064,7 @@ func cloneTasks(in []Task) []Task {
 		t.Check.Keys = append([]string(nil), t.Check.Keys...)
 		t.Check.AnyWord = append([]string(nil), t.Check.AnyWord...)
 		t.Check.Contains = nilIfEmpty(append([]string(nil), t.Check.Contains...))
+		t.Check.Excludes = nilIfEmpty(append([]string(nil), t.Check.Excludes...))
 		t.Check.OneOf = nilIfEmpty(append([]string(nil), t.Check.OneOf...))
 		if len(t.Check.Schema) > 0 {
 			t.Check.Schema = append(json.RawMessage(nil), t.Check.Schema...)

@@ -18,6 +18,21 @@ checked with **Test** (`POST /api/providers/test`). Writing the bench with it di
 App information lives in the profile's `meta.json` under `app` and does not change the bench's version
 (fingerprint): only the tasks and system prompt do.
 
+## Test a tool
+
+A tool such as Redact in [Private AI Tools](https://github.com/MoniruzzamanMoni/private-ai-tools) can hand over its own
+test questions. Its **Test models** button copies one text; **Test a tool** on Home (`#tools/paste`) reads it, ticks the
+local Ollama models that weren't tested yet, and starts a run with the tool's own prompt, reply format and token limit,
+thinking off and temperature 0.
+
+- The text is a normal bundle with `tool` set: `app`, `version`, `reply_schema` and `max_tokens`. `profile.id` names the
+  bench, and task ids start with that id and a dot. Pasting a newer version replaces those tasks and keeps the ones you added.
+- `POST /api/tools/bench` (`{"text", "dry_run"}`) takes the text.
+- `GET /api/tools/{id}/ranking` is what the tool asks for afterwards: the latest result of each local model on the bench as
+  it is now. **Save results** and **Copy results**, on the bench's Results page, give the same answer as JSON, for the tool on another computer.
+- `reply_schema` is sent to Ollama as `format`. Other providers ignore it.
+- A `contains` check can also list `excludes`: strings the reply must not contain.
+
 ## Claude
 
 - **Claude API** (`anthropic`): set `ANTHROPIC_API_KEY`. Uses the native Messages API. It is billed separately from a

@@ -342,6 +342,7 @@ func runOne(ctx context.Context, p provider.Provider, s Settings, task Task, r *
 		Temperature: &temp,
 		Seed:        &seed,
 		Timeout:     time.Duration(s.TimeoutSeconds) * time.Second,
+		ReplySchema: task.ReplySchema,
 	}
 	yes, no := true, false
 	switch r.Mode {

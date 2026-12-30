@@ -26,6 +26,9 @@ To see the dashboard with real data straight away:
 ./llm-bench -results examples/results      # your earlier level 1 and level 6–10 runs, converted
 ```
 
+**Coming from a tool?** In [Private AI Tools](https://github.com/MoniruzzamanMoni/private-ai-tools), press **Test models**, then
+**Test a tool** and **Paste** here. The ranking goes back to the tool's model menu ([how it works](docs/apps.md#test-a-tool)).
+
 ## Providers
 
 | Provider | Kind | Key | Default address | Thinking on/off |

@@ -1,6 +1,7 @@
 package bench
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -20,6 +21,18 @@ type AppInfo struct {
 	Generation *GenerationSettings `json:"generation,omitempty"`
 	// Source says how the tasks were made, newest last.
 	Source []Provenance `json:"source,omitempty"`
+	// Tool is set when the bench came from a tool's Test models button.
+	Tool *ToolInfo `json:"tool,omitempty"`
+}
+
+// ToolInfo is what a tool says about the way it uses a model, so a run can
+// ask in the same way.
+type ToolInfo struct {
+	App     string `json:"app"`     // the app the tool belongs to
+	Version string `json:"version"` // of the tool's questions
+	// ReplySchema is the JSON schema the tool forces replies into.
+	ReplySchema json.RawMessage `json:"reply_schema,omitempty"`
+	MaxTokens   int             `json:"max_tokens,omitempty"`
 }
 
 // ModelRef names a model on a provider.
@@ -98,6 +111,10 @@ func cloneApp(a *AppInfo) *AppInfo {
 		c.Generation = &g
 	}
 	c.Source = append([]Provenance(nil), a.Source...)
+	if a.Tool != nil {
+		t := *a.Tool
+		c.Tool = &t
+	}
 	return &c
 }
 
@@ -116,6 +133,9 @@ func (l *Library) SetApp(app *AppInfo) error {
 	next := cloneApp(app)
 	if next != nil {
 		next.Samples, next.ReplyFormat = strings.TrimSpace(next.Samples), strings.TrimSpace(next.ReplyFormat)
+		if next.Tool == nil && meta.App != nil {
+			next.Tool = meta.App.Tool // the description form doesn't know it
+		}
 		if len(next.Source) == 0 && meta.App != nil {
 			next.Source = meta.App.Source
 		}

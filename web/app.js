@@ -503,6 +503,8 @@
     const n = MODEL ? MODEL.runs.length : 0;
     const set = state.filters.profile === "__all" ? "all benches" : profileLabel(state.filters.profile);
     $("#result-crumb").textContent = `Result · ${set} · ${n} run${n === 1 ? "" : "s"}`;
+    const tool = !STATIC && toolOf(state.filters.profile);
+    $("#result-tool").replaceChildren(...(tool ? [saveResults(tool.id, "Save results", "pill-btn"), copyResults(tool.id, "Copy results", "pill-btn")] : []));
     renderResultTitle();
     const tabs = $("#result-tabs");
     tabs.innerHTML = "";
@@ -2156,6 +2158,8 @@
     const hint = $("#lv-hint");
     hint.innerHTML = "";
     if (busy) hint.append(h("div", { class: "banner warn-note" }, BUSY_HINT));
+    const tool = toolOf((cur.profiles || [])[0]);
+    if (tool && !a && cur.status === "done") hint.append(h("div", { class: "note" }, `Go back to ${tool.name}: its model menu now shows this ranking. For ${tool.name} on another computer, `, saveResults(tool.id, "save"), " or ", copyResults(tool.id, "copy"), " the results and import them there."));
     const openResults = async () => {
       const rid = cur.id || cur.run_id;
       state.selectedRuns = new Set([rid]); state.excluded.clear(); selectionChanged(); state.loaded.delete(rid);
@@ -2268,7 +2272,7 @@
       case "json_keys": return "JSON {" + (c.keys || []).join(", ") + "}";
       case "one_of": return "∈ " + (c.one_of || []).join(" | ");
       case "numeric": return "≈ " + c.expected + (c.tolerance ? " ± " + c.tolerance : "");
-      case "contains": return "∋ " + (c.contains || []).join(", ");
+      case "contains": return [(c.contains || []).length ? "∋ " + c.contains.join(", ") : "", (c.excludes || []).length ? "∌ " + c.excludes.join(", ") : ""].filter(Boolean).join(" · ");
       case "json_schema": return "JSON schema";
       default: return c.type;
     }
@@ -2597,6 +2601,7 @@
       number: inp(src.check.type === "numeric" ? src.check.expected : "", { placeholder: "e.g. 1250.50" }),
       tolerance: h("input", { type: "number", min: 0, step: "any", value: src.check.tolerance || 0, disabled: ro }),
       contains: area((src.check.contains || []).join("\n"), 3, { placeholder: "one required phrase per line" }),
+      excludes: area((src.check.excludes || []).join("\n"), 2, { placeholder: "optional, one phrase per line" }),
       schema: area(src.check.schema ? JSON.stringify(src.check.schema, null, 2) : "", 6, { class: "mono",
         placeholder: '{"type": "object", "required": ["total"], "properties": {"total": {"type": "number"}}}' }),
       gold: area(src.gold, 2, { placeholder: "A known-correct answer; it must pass the check" }),
@@ -2613,7 +2618,8 @@
       one_of: fieldBox("Accepted answers", f.oneOf, "The reply must equal one of these, compared like an exact answer."),
       numeric: h("div", { class: "two-col" }, fieldBox("Expected number", f.number, "The reply must hold exactly one number. 1,250.50, $ and units are fine."),
         fieldBox("Tolerance (±)", f.tolerance, "0 = exact")),
-      contains: fieldBox("Required phrases", f.contains, "Every phrase must appear in the reply (case-insensitive)."),
+      contains: h("div", { class: "two-col" }, fieldBox("Required phrases", f.contains, "Every phrase must appear in the reply (case-insensitive)."),
+        fieldBox("Not allowed", f.excludes, "None of these may appear in the reply.")),
       json_schema: fieldBox("Schema", f.schema, "Supported: type, properties, required, items, enum, const, additionalProperties, minItems, maxItems."),
     };
     const showCheckFields = () => { for (const [k, el] of Object.entries(checkFields)) el.hidden = k !== f.type.value; };
@@ -2624,7 +2630,7 @@
       if (type === "equals") c.expected = f.expected.value.trim();
       if (type === "one_of") c.one_of = splitLines(f.oneOf.value);
       if (type === "numeric") { c.expected = f.number.value.trim(); const t = Number(f.tolerance.value); if (t > 0) c.tolerance = t; }
-      if (type === "contains") c.contains = splitLines(f.contains.value);
+      if (type === "contains") { c.contains = splitLines(f.contains.value); const no = splitLines(f.excludes.value); if (no.length) c.excludes = no; }
       if (type === "json_schema") { try { c.schema = JSON.parse(f.schema.value || "null"); } catch (e) { c.schema = f.schema.value; } }
       if (type === "regex") c.pattern = f.pattern.value.trim();
       if (type === "words") { c.words = Number(f.words.value) || 0; const any = splitList(f.anyWord.value); if (any.length) c.any_word = any; }
@@ -3018,6 +3024,7 @@
     more: { label: "More", tab: "more" },
     newapp: { label: () => (na.edit ? "Describe" : "New app"), tab: "home" },
     across: { label: "Models across apps", tab: "home" },
+    tool: { label: "Test a tool", tab: "home" },
   };
   const STATIC_CARDS = ["home", "runs", "custom", "models", "result", "more"]; // a report has no server: no benches, no runs
   const STACK = [];
@@ -3078,7 +3085,7 @@
       home: renderHome, benches: renderBenches, newbench: renderNewBench, bench: renderBenchCard, level: renderLevel,
       meta: () => (lib.data ? Promise.resolve() : loadLibrary()).then(() => { renderLibLevels(); renderLibCats(); }).catch((e) => toast(e.message)),
       run: renderRunCard, running: renderProgress, runs: renderRuns, custom: renderCustom, models: renderModelsCard, result: renderDashboard, more: renderMore,
-      newapp: renderNewApp, across: renderAcross,
+      newapp: renderNewApp, across: renderAcross, tool: renderTool,
     }[id];
     if (f) f();
   }
@@ -3086,7 +3093,7 @@
     const b = "bench/" + encodeURIComponent(lib.profile);
     return { bench: b, level: `${b}/level/${state.level}`, meta: `${b}/meta`, newbench: "benches/new", runs: "results",
       custom: "results/custom", models: "results/models", result: "result/" + state.screen,
-      newapp: na.edit ? "app/" + encodeURIComponent(na.edit) : "apps/new" }[id] || id;
+      newapp: na.edit ? "app/" + encodeURIComponent(na.edit) : "apps/new", tool: tl.id ? "tool/" + encodeURIComponent(tl.id) : "tools/paste" }[id] || id;
   }
   // go: a route (the hash) → a whole stack. Old links (#dashboard, #runs, #history, #tasks, #results/<tab>) still work.
   function go(route) {
@@ -3108,6 +3115,8 @@
     else if (a === "result" || a === "dashboard") { screen(b); ids = ["home", "runs", "result"]; }
     else if (a === "more") ids = ["home", "more"];
     else if (a === "across") ids = ["home", "across"];
+    else if (a === "tools" && b === "paste") { resetTool(); ids = ["home", "tool"]; }
+    else if (a === "tool" && b && toolOf(b)) { resetTool(b); ids = ["home", "tool"]; }
     else if (a === "apps" && b === "new") { na.edit = null; fillApp(); ids = ["home", "newapp"]; }
     else if (a === "app" && b && profileById(b)) { na.edit = b; fillApp(); ids = ["home", "newapp"]; }
     setStack(ids);
@@ -3363,7 +3372,7 @@
     const act = {
       describe: () => openApp(p.id),
       bench: () => { if (p.tasks) { setLibProfile(p.id); setStack(["home", "benches", "bench"]); } else openApp(p.id, true); },
-      run: () => runBench(p.id),
+      run: () => (toolOf(p.id) ? openTool(p.id) : runBench(p.id)),
       results: () => (runs.length ? openBenchResult(p.id, runs) : runBench(p.id)),
     };
     const label = { describe: "Describe the app", bench: "Make the bench", run: "Run it", results: "See results" };
@@ -3374,7 +3383,8 @@
       h("span", { class: "n", "aria-hidden": "true" }, h("span", { class: "dot" }), String(i + 1)),
       h("span", { class: "s-title" }, s.title), h("span", { class: "s-sub" }, s.sub)))));
     const menu = [["Describe…", act.describe], p.tasks ? ["Open the bench", () => { setLibProfile(p.id); setStack(["home", "benches", "bench"]); }] : null,
-      ["Run this bench", act.run], runs.length ? ["See results", act.results] : null];
+      ["Run this bench", act.run], runs.length ? ["See results", act.results] : null,
+      runs.length && toolOf(p.id) ? ["Save or copy results", act.run] : null];
     return h("div", { class: "tile tile-col app-card" },
       h("div", { class: "app-head" },
         h("div", null, h("div", { class: "t-title" }, p.name || p.id),
@@ -3395,6 +3405,7 @@
     $("#app-new").disabled = !enabled;
     $("#app-new").title = enabled ? "Describe a new app and make its bench" : "Start the app with -profiles <folder> to add apps.";
     const finished = state.runsMeta.filter((r) => r.status !== "running");
+    $("#tool-open").disabled = !enabled;
     $("#across-open").disabled = !finished.length;
     const profs = infoProfiles().slice().sort((a, b) => (a.default ? 1 : 0) - (b.default ? 1 : 0) ||
       (b.description ? 1 : 0) - (a.description ? 1 : 0) || String(a.name || a.id).localeCompare(String(b.name || b.id)));
@@ -3592,6 +3603,7 @@
   function wireApps() {
     $("#app-new").onclick = () => openApp(null);
     $("#across-open").onclick = () => openCard("across");
+    wireTool();
     $("#na-form").onsubmit = saveApp;
     for (const b of $$("#na-form [data-na]")) b.onclick = () => {
       const k = b.dataset.na, lim = { levels: [1, 10], cats: [1, 8], per: [1, 5] }[k];
@@ -3783,6 +3795,148 @@
           p.default ? null : "-", p.default ? null : ["Delete bench…", () => deleteProfile(p), "danger"]] }));
     }
   }
+  // ---- Test a tool: a tool (such as Redact) hands over its own test questions as one text. Paste it,
+  // tick models, press Start. The run uses the tool's settings, and the tool reads the ranking afterwards.
+  const tl = { id: "", text: "", found: null, models: null, off: new Set(), check: 0 };
+  const toolOf = (id) => { const p = profileById(id); return p && p.app && p.app.tool ? p : null; };
+  function resetTool(id) {
+    const p = id && toolOf(id);
+    Object.assign(tl, { id: p ? id : "", text: "", models: null, found: p ? { id, name: p.name, description: p.description, tasks: p.tasks, app: p.app.tool.app, state: "saved" } : null });
+    $("#tl-text").value = $("#tl-error").textContent = "";
+  }
+  function openTool(id) { resetTool(id); openCard("tool"); }
+  async function readTool(text) {
+    const n = ++tl.check;
+    $("#tl-error").textContent = "";
+    if (!text.trim()) { tl.found = null; renderTool(); return; }
+    try {
+      const f = await api("/api/tools/bench", jsonPost({ text, dry_run: true }));
+      if (n !== tl.check) return;
+      tl.text = text; tl.found = f;
+    } catch (e) {
+      if (n !== tl.check) return;
+      tl.found = null; $("#tl-error").textContent = e.message[0].toUpperCase() + e.message.slice(1) + ".";
+    }
+    renderTool();
+  }
+  async function renderTool() {
+    const f = tl.found;
+    $("#tl-paste").hidden = !!f;
+    $("#tl-found").hidden = $("#tl-models-tile").hidden = $("#tl-actions").hidden = !f;
+    $("#tl-title").textContent = f ? `Which model is best for ${f.name}?` : "Paste what the tool copied.";
+    if (!f) return;
+    $("#tl-name").textContent = f.name;
+    $("#tl-desc").textContent = f.description;
+    $("#tl-state").textContent = { new: `${plural(f.tasks, "question")}, all made up. Nothing you wrote in ${f.name} is in here.`,
+      same: `${plural(f.tasks, "question")}. You already have this bench.`, changed: `${plural(f.tasks, "question")}. ${f.name}’s questions changed, so its older results no longer count.`,
+      saved: plural(f.tasks, "question") + "." }[f.state] + (f.kept ? ` The ${plural(f.kept, "task")} you added stay.` : "");
+    if (!tl.models) {
+      $("#tl-models").replaceChildren(h("p", { class: "muted" }, "Looking for models…"));
+      $("#tl-start").disabled = true;
+      let list = [], ranked = [];
+      try {
+        list = (await api("/api/models?provider=ollama")).models || [];
+        ranked = (await api(`/api/tools/${encodeURIComponent(f.id)}/ranking`)).models;
+      } catch (e) { $("#tl-error").textContent = "Ollama isn’t running. Start Ollama, then open this page again."; }
+      if (tl.found !== f) return;
+      const had = new Map(ranked.map((r) => [r.model, r]));
+      // embedding models can't answer questions
+      tl.models = list.filter((m) => !m.cloud && !/embed|bge-|minilm/i.test(m.id)).sort((a, b) => (a.size || 0) - (b.size || 0)).map((m) => ({ id: m.id, size: m.size, was: f.state === "changed" ? null : had.get(m.id) }));
+      // tested models start unticked while there are untested ones
+      const fresh = tl.models.some((m) => !m.was);
+      tl.off = new Set(fresh ? tl.models.filter((m) => m.was).map((m) => m.id) : []);
+    }
+    $("#tl-models").replaceChildren(...tl.models.map((m) => h("label", { class: "pick-card" },
+      h("input", { type: "checkbox", checked: !tl.off.has(m.id), onchange: (e) => { if (e.target.checked) tl.off.delete(m.id); else tl.off.add(m.id); countTool(); } }),
+      h("span", { class: "pc-name" }, m.id),
+      h("span", { class: "pc-meta" }, [m.size ? (m.size / 1e9).toFixed(1) + " GB" : "", m.was ? `${pct(m.was.passed / m.was.scored)}, tested ${ago(m.was.tested)}` : "not tested yet"].filter(Boolean).join(" · ")))));
+    if (!tl.models.length && !$("#tl-error").textContent) $("#tl-error").textContent = "Ollama has no local model yet. Get one with: ollama pull granite4.2:3b";
+    $("#tl-save").replaceChildren(...(tl.models.some((m) => m.was) ? [saveResults(f.id, "Save results"), copyResults(f.id, "Copy results")] : []));
+    countTool();
+  }
+  const toolModels = () => (tl.models || []).filter((m) => !tl.off.has(m.id)).map((m) => m.id);
+  function countTool() {
+    const n = toolModels().length;
+    $("#tl-count").textContent = n ? `${plural(n, "model")} × ${plural(tl.found.tasks + (tl.found.kept || 0), "question")}, with the settings ${tl.found.name} uses.` : "Tick at least one model.";
+    $("#tl-start").disabled = !n || !!state.active;
+    if (state.active) $("#tl-count").textContent = "Another run is still going. Wait until it is done, or stop it.";
+  }
+  // saves the pasted bench, once
+  async function saveTool() {
+    if (tl.text) {
+      const f = await api("/api/tools/bench", jsonPost({ text: tl.text }));
+      tl.text = ""; tl.id = f.id;
+      await refreshInfo();
+      ACROSS = null;
+    } else tl.id = tl.found.id;
+    return toolOf(tl.id);
+  }
+  async function startTool(e) {
+    e.preventDefault();
+    const models = toolModels();
+    $("#tl-error").textContent = "";
+    $("#tl-start").disabled = true;
+    try {
+      const p = await saveTool(), t = p.app.tool;
+      const settings = { profiles: [p.id], models, levels: Object.keys(p.levels).map(Number), modes: ["off"], variants: ["plain"], runs: 1, temperature: 0,
+        seed: 42, max_tokens: t.max_tokens || 2048, timeout_seconds: 300 };
+      state.lastFinished = null;
+      state.active = { id: "", name: p.name, done: 0, total: 0 };
+      resetLanes();
+      setStack(["home", "running"]);
+      const meta = await api("/api/runs", jsonPost({ provider: "ollama", name: p.name, settings }));
+      const seen = state.active && state.active.id === meta.id;
+      state.active = Object.assign({}, meta, seen ? { done: state.active.done } : {});
+      if (!seen) { state.feed = []; resetLanes(); }
+      renderProgress();
+      await refreshMeta();
+    } catch (ex) {
+      if (state.active && !state.active.id) state.active = null;
+      setStack(["home", "tool"]);
+      $("#tl-error").textContent = ex.message;
+    } finally { renderDock(); }
+  }
+  // The ranking as JSON, for the tool on another computer.
+  async function toolResults(id) {
+    const r = await api(`/api/tools/${encodeURIComponent(id)}/ranking`);
+    if (!r.models.length) throw new Error("There is nothing to save yet. Run the test with a model on this computer first.");
+    return JSON.stringify(r, null, 1);
+  }
+  const resultsButton = (cls, text, onclick) => h("button", { type: "button", class: cls, onclick }, text);
+  const saveResults = (id, text, cls = "linky") => resultsButton(cls, text, async () => {
+    try {
+      const url = URL.createObjectURL(new Blob([await toolResults(id)], { type: "application/json" }));
+      h("a", { href: url, download: `${id}-results.json` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast("Results saved to your downloads. Drop the file on the tool’s page.");
+    } catch (e) { toast(e.message); }
+  });
+  const copyResults = (id, text, cls = "linky") => resultsButton(cls, text, async () => {
+    const got = toolResults(id);
+    try {
+      // Safari only allows this when the copy starts with the click, before the answer is there
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/plain": got.then((t) => new Blob([t], { type: "text/plain" })) })]);
+      else await navigator.clipboard.writeText(await got);
+      toast("Results copied. Paste them in the tool, under Import results.");
+    } catch (e) {
+      let why = "The browser didn’t allow copying. Save the results as a file.";
+      try { await got; } catch (x) { why = x.message; }
+      toast(why);
+    }
+  });
+  function wireTool() {
+    $("#tool-open").onclick = () => openTool();
+    $("#tl-text").addEventListener("input", (e) => readTool(e.target.value));
+    $("#tl-paste-btn").onclick = async () => {
+      let text;
+      try { text = await navigator.clipboard.readText(); } catch (e) { $("#tl-error").textContent = "The browser didn’t allow reading the clipboard. Click into the box and paste there."; $("#tl-text").focus(); return; }
+      if (!text.trim()) { $("#tl-error").textContent = "The clipboard is empty. Press Test models in the tool first."; return; }
+      readTool(text);
+    };
+    $("#tl-form").addEventListener("submit", startTool);
+    $("#tl-more").onclick = async () => { try { const p = await saveTool(); runBench(p.id); } catch (e) { $("#tl-error").textContent = e.message; } };
+  }
+
   function runBench(id) {
     runForm.profiles = new Set([id]); store.set("runProfiles", [...runForm.profiles]);
     runForm.allLevels = true; syncRunLevels();

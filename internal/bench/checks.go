@@ -46,6 +46,20 @@ func evalContains(response string, want []string) (bool, string) {
 	return true, ""
 }
 
+func evalExcludes(response string, bad []string) (bool, string) {
+	low := strings.ToLower(response)
+	var found []string
+	for _, w := range nonEmpty(bad) {
+		if strings.Contains(low, strings.ToLower(strings.TrimSpace(w))) {
+			found = append(found, w)
+		}
+	}
+	if len(found) > 0 {
+		return false, "should not contain " + strings.Join(quoteAll(found), ", ")
+	}
+	return true, ""
+}
+
 // numberPattern finds numbers like -4, 3.5, 1,250.75 or .5 (thousands
 // separators must come in groups of three).
 var numberPattern = regexp.MustCompile(`[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?`)
