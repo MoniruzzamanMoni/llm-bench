@@ -860,3 +860,4 @@ table.heat th button { background: none; padding: 0; border-radius: 4px; font: i
 #result-tool { display: contents; }
 #tl-save > * { display: inline-block; padding: 10px 6px; }
 @media (max-width: 640px) { [data-card="result"] .cv-row, [data-card="result"] .cv-top { flex-wrap: wrap; justify-content: flex-start; } }
+@media (max-width: 640px) { [data-card="result"] .cv-top { flex: 1 1 100%; min-width: 0; margin-left: 0; } }
