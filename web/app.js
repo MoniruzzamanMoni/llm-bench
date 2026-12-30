@@ -503,6 +503,8 @@
     const n = MODEL ? MODEL.runs.length : 0;
     const set = state.filters.profile === "__all" ? "all benches" : profileLabel(state.filters.profile);
     $("#result-crumb").textContent = `Result · ${set} · ${n} run${n === 1 ? "" : "s"}`;
+    const tool = !STATIC && toolOf(state.filters.profile);
+    $("#result-tool").replaceChildren(...(tool ? [saveResults(tool.id, "Save results", "pill-btn"), copyResults(tool.id, "Copy results", "pill-btn")] : []));
     renderResultTitle();
     const tabs = $("#result-tabs");
     tabs.innerHTML = "";
@@ -3381,7 +3383,8 @@
       h("span", { class: "n", "aria-hidden": "true" }, h("span", { class: "dot" }), String(i + 1)),
       h("span", { class: "s-title" }, s.title), h("span", { class: "s-sub" }, s.sub)))));
     const menu = [["Describe…", act.describe], p.tasks ? ["Open the bench", () => { setLibProfile(p.id); setStack(["home", "benches", "bench"]); }] : null,
-      ["Run this bench", act.run], runs.length ? ["See results", act.results] : null];
+      ["Run this bench", act.run], runs.length ? ["See results", act.results] : null,
+      runs.length && toolOf(p.id) ? ["Save or copy results", act.run] : null];
     return h("div", { class: "tile tile-col app-card" },
       h("div", { class: "app-head" },
         h("div", null, h("div", { class: "t-title" }, p.name || p.id),
@@ -3893,18 +3896,34 @@
       $("#tl-error").textContent = ex.message;
     } finally { renderDock(); }
   }
-  const saveResults = (id, text) => h("a", { href: `/api/tools/${encodeURIComponent(id)}/ranking?download=1`, download: `${id}-results.json` }, text);
-  function copyResults(id, text) {
-    return h("button", { type: "button", class: "linky", onclick: async () => {
-      const get = async () => JSON.stringify(await api(`/api/tools/${encodeURIComponent(id)}/ranking`), null, 1);
-      try {
-        // Safari only allows this when the copy starts with the click, before the answer is there
-        if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/plain": get().then((t) => new Blob([t], { type: "text/plain" })) })]);
-        else await navigator.clipboard.writeText(await get());
-        toast("Results copied. Paste them in the tool, under Import results.");
-      } catch (e) { toast("The browser didn’t allow copying. Save the results as a file."); }
-    } }, text);
+  // The ranking as JSON, for the tool on another computer.
+  async function toolResults(id) {
+    const r = await api(`/api/tools/${encodeURIComponent(id)}/ranking`);
+    if (!r.models.length) throw new Error("There is nothing to save yet. Run the test with a model on this computer first.");
+    return JSON.stringify(r, null, 1);
   }
+  const resultsButton = (cls, text, onclick) => h("button", { type: "button", class: cls, onclick }, text);
+  const saveResults = (id, text, cls = "linky") => resultsButton(cls, text, async () => {
+    try {
+      const url = URL.createObjectURL(new Blob([await toolResults(id)], { type: "application/json" }));
+      h("a", { href: url, download: `${id}-results.json` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast("Results saved to your downloads. Drop the file on the tool’s page.");
+    } catch (e) { toast(e.message); }
+  });
+  const copyResults = (id, text, cls = "linky") => resultsButton(cls, text, async () => {
+    const got = toolResults(id);
+    try {
+      // Safari only allows this when the copy starts with the click, before the answer is there
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/plain": got.then((t) => new Blob([t], { type: "text/plain" })) })]);
+      else await navigator.clipboard.writeText(await got);
+      toast("Results copied. Paste them in the tool, under Import results.");
+    } catch (e) {
+      let why = "The browser didn’t allow copying. Save the results as a file.";
+      try { await got; } catch (x) { why = x.message; }
+      toast(why);
+    }
+  });
   function wireTool() {
     $("#tool-open").onclick = () => openTool();
     $("#tl-text").addEventListener("input", (e) => readTool(e.target.value));

@@ -29,7 +29,7 @@ thinking off and temperature 0.
   bench, and task ids start with that id and a dot. Pasting a newer version replaces those tasks and keeps the ones you added.
 - `POST /api/tools/bench` (`{"text", "dry_run"}`) takes the text.
 - `GET /api/tools/{id}/ranking` is what the tool asks for afterwards: the latest result of each local model on the bench as
-  it is now. **Save results** and **Copy results** give the same answer as JSON, for the tool on another computer.
+  it is now. **Save results** and **Copy results**, on the bench's Results page, give the same answer as JSON, for the tool on another computer.
 - `reply_schema` is sent to Ollama as `format`. Other providers ignore it.
 - A `contains` check can also list `excludes`: strings the reply must not contain.
 
